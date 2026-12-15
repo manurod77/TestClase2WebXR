@@ -200,11 +200,11 @@ const HAY_SPLAT = !!params.get('splat') || !MODELO_URL;  // sin parámetros se b
 const ESCALA = parseFloat(params.get('escala')) || 1;
 const ESCALA_AR = parseFloat(params.get('escalaAR')) || 0.1;
 const VOLTEAR = params.get('voltear') !== '0';
-const SUELO = parseFloat(params.get('suelo')) || 0;
-const INICIO = (params.get('inicio') || '0,0').split(',').map(Number);
+const SUELO = params.has('suelo') ? (parseFloat(params.get('suelo')) || 0) : 1.54;   // BR1.glb: el piso del cuarto está 1.54 m sobre la base de la malla
+const INICIO = (params.get('inicio') || '-1.76,1.44').split(',').map(Number);   // BR1.glb: punto de arranque dentro del cuarto
 const INICIO_X = isFinite(INICIO[0]) ? INICIO[0] : 0;
 const INICIO_Z = isFinite(INICIO[1]) ? INICIO[1] : 0;
-const INICIO_DADO = params.has('inicio');
+const INICIO_DADO = true;
 const ini = { x: INICIO_X, z: INICIO_Z, piso: 0 };   // punto de arranque (metros del modelo); piso = altura del suelo ahí
 const DENTRO = params.get('dentro') !== '0';   // por defecto se entra al espacio; ?dentro=0 da la vista exterior
 let OJOS = parseFloat(params.get('ojos')) || 1.6;
