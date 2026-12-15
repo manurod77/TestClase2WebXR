@@ -201,7 +201,7 @@ const ESCALA = parseFloat(params.get('escala')) || 1;
 const ESCALA_AR = parseFloat(params.get('escalaAR')) || 0.1;
 const VOLTEAR = params.get('voltear') !== '0';
 const SUELO = params.has('suelo') ? (parseFloat(params.get('suelo')) || 0) : 1.54;   // BR1.glb: el piso del cuarto está 1.54 m sobre la base de la malla
-const INICIO = (params.get('inicio') || '-1.76,1.44').split(',').map(Number);   // BR1.glb: punto de arranque dentro del cuarto
+const INICIO = (params.get('inicio') || '-2.61,1.71').split(',').map(Number);   // BR1.glb: punto de arranque dentro del cuarto
 const INICIO_X = isFinite(INICIO[0]) ? INICIO[0] : 0;
 const INICIO_Z = isFinite(INICIO[1]) ? INICIO[1] : 0;
 const INICIO_DADO = true;
