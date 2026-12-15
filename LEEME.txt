@@ -1,0 +1,20 @@
+PLANTILLA DEL VISOR — MALI Módulo 4, Clase 08
+
+Contenido
+  index.html        El visor.
+  anotaciones.json  Archivo de anotaciones vacío. El visor lo carga al abrir.
+
+Pasos
+  1. Crear un repositorio público en GitHub y subir estos dos archivos.
+  2. Subir también la captura en la misma carpeta (por ejemplo mi_espacio.glb o mi_espacio.sog).
+  3. En Settings > Pages, elegir Deploy from a branch, rama main, carpeta / (root).
+  4. Abrir https://USUARIO.github.io/REPOSITORIO/?modelo=mi_espacio.glb
+     (para un splat: ?splat=mi_espacio.sog)
+
+Anotaciones
+  - En el visor, botón Elementos y botón Recorrido para agregar notas, imágenes, objetos 3D y vistas.
+  - Guardar anotaciones descarga un anotaciones.json nuevo.
+  - Reemplazar el anotaciones.json del repositorio por el descargado.
+  - Agregar &editar=0 a la dirección para que quien la abra solo pueda ver.
+
+Detalle de cada parámetro y de cada herramienta: ficha «Publicar la captura y recorrerla en el navegador».

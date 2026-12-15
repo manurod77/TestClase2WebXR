@@ -1,0 +1,2051 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Visor de splat con VR y AR (PlayCanvas)</title>
+<link rel="icon" href="data:,">
+<!--
+  VISOR DE SPLAT CON VR Y AR — Módulo 4, Clase 08
+  Motor: PlayCanvas 2.24.4 (código abierto). WebXR: VR (visor) y AR (celular Android o Quest).
+
+  USO
+  1. Deja este archivo y tu splat o tu malla en la misma carpeta (por ejemplo: mi_espacio.ply, mi_espacio.sog o mi_espacio.glb).
+  2. Súbelas a un alojamiento con https (GitHub Pages, Netlify, Vercel). WebXR no funciona abriendo el
+     archivo desde el disco ni con http en el visor o el celular.
+  3. Abre la dirección con el parámetro del archivo:
+       https://tu-sitio/visor_splat_xr.html?splat=mi_espacio.ply
+  4. Parámetros opcionales de la dirección:
+       splat=archivo       archivo del splat (.ply, .sog, .spz). Por defecto: splat.ply
+       modelo=archivo      archivo de malla (.glb) en lugar del splat; se ve con luz pareja y sin giro
+       escala=1            escala del splat en VR y en la vista de escritorio (1 = tamaño del archivo)
+       escalaAR=0.1        escala inicial en AR (0.1 = maqueta de mesa; 1 = tamaño real)
+       voltear=1           1 gira el splat 180 grados sobre Z (la mayoría de los splats vienen "de cabeza"); 0 lo deja igual (no afecta a las mallas)
+       suelo=0             metros que se sube el piso respecto al punto más bajo del splat (negativo lo baja)
+       inicio=0,0          posición de entrada en VR en metros (x,z) respecto al centro del splat
+       dentro=1            vista de escritorio desde adentro del espacio (para escaneos de interiores); por defecto gira alrededor
+       ojos=1.6            altura de los ojos en metros para la vista "dentro"
+       notas=anotaciones.json  archivo con notas, etiquetas, imágenes y objetos 3D anclados al espacio (botón "Elementos"); editar=0 lo deja de solo lectura
+       recorrido=1         arranca el recorrido guiado (vistas guardadas en anotaciones.json) al abrir la página
+       ver=splat           con splat= y modelo= a la vez aparece el botón "Ver: Splat / Malla"; ver=malla arranca con la malla
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; font-family: system-ui, Segoe UI, Roboto, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #ui { position: fixed; inset: 0; pointer-events: none; color: #fff; }
+  #ui > * { pointer-events: auto; }
+  #barra { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #estado { pointer-events: none; position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 10px 14px; border-radius: 12px; background: rgba(13,17,23,.78); font-size: 14px; line-height: 1.35; }
+  button { font: inherit; font-weight: 600; font-size: 15px; color: #fff; background: #1f6feb; border: 0; border-radius: 12px; padding: 11px 18px; cursor: pointer; }
+  button.sec { background: rgba(48,54,61,.92); }
+  button:disabled { opacity: .45; cursor: default; }
+  #capa { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  button.on { background: #d29922; color: #0d1117; }
+  #lista { display: none; position: absolute; left: 12px; bottom: 70px; max-height: 40vh; overflow: auto; background: rgba(13,17,23,.88); border-radius: 12px; padding: 8px 12px; font-size: 14px; }
+  #lista .titulo { color: #fff; font-weight: 600; padding-bottom: 4px; }
+  #lista .fila { display: flex; align-items: center; gap: 8px; padding: 3px 0; color: #f2cc60; }
+  #lista .fila.oculta { opacity: .45; }
+  #lista .fila label { flex: 1; cursor: pointer; white-space: nowrap; }
+  #lista .fila input { width: 18px; height: 18px; margin: 0; }
+  #lista .fila button { padding: 1px 9px; font-size: 15px; border-radius: 8px; }
+  #ajustes { display: none; position: absolute; right: 12px; bottom: 180px; width: min(300px, calc(100% - 24px)); max-height: 55vh; overflow: auto; background: rgba(13,17,23,.92); border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+  #ajustes .titulo { font-weight: 600; padding-bottom: 4px; }
+  #ajustes .fila { margin: 8px 0; }
+  #ajustes .cab { display: flex; justify-content: space-between; }
+  #ajustes input[type=range] { width: 100%; }
+  #ajustes label.casilla { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  #controlesAR { display: none; position: absolute; right: 12px; top: 70px; flex-direction: column; gap: 8px; }
+  #controlesAR button { min-width: 120px; }
+  #elem { display: none; position: absolute; right: 12px; bottom: 70px; width: min(320px, calc(100% - 24px)); max-height: 55vh; overflow: auto; background: rgba(13,17,23,.92); border-radius: 12px; padding: 10px 12px; font-size: 14px; z-index: 5; }
+  #elem .titulo { font-weight: 600; padding-bottom: 6px; }
+  #elem .fila2 { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
+  #elem button, #ficha button { padding: 6px 12px; font-size: 14px; border-radius: 9px; }
+  #elem input[type=search] { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; border-radius: 8px; background: #161b22; color: #fff; border: 1px solid #30363d; margin: 4px 0; }
+  #elem input[type=search]:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
+  #elem select { width: 100%; font: inherit; padding: 6px; border-radius: 8px; background: #161b22; color: #fff; border: 1px solid #30363d; margin: 4px 0; }
+  #elem .fila { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid rgba(255,255,255,.08); }
+  #elem .fila.sel { background: rgba(255,255,255,.08); }
+  #elem .fila .ic { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #0d1117; font-size: 12px; font-weight: 700; flex: none; }
+  #elem .fila .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  #elem .fila .tag { color: #8b949e; }
+  #elem label.chip { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  #ficha { display: none; position: absolute; left: 12px; bottom: 70px; width: min(380px, calc(100% - 24px)); max-height: 62vh; overflow: auto; background: rgba(13,17,23,.95); border-radius: 12px; padding: 10px 14px; font-size: 14px; z-index: 6; }
+  #ficha .cab { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; }
+  #ficha label.campo { display: block; margin: 8px 0; color: #8b949e; }
+  #ficha input[type=text], #ficha textarea { width: 100%; box-sizing: border-box; font: inherit; color: #fff; background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 7px 9px; margin-top: 3px; }
+  #ficha input[type=range] { width: 100%; }
+  #ficha img.foto { max-width: 100%; max-height: 38vh; border-radius: 8px; display: block; margin: 8px 0; }
+  #ficha .col { display: inline-block; width: 22px; height: 22px; border-radius: 50%; margin-right: 6px; border: 2px solid transparent; cursor: pointer; }
+  #ficha .col.on { border-color: #fff; }
+  #ficha .chipt { display: inline-block; padding: 1px 9px; border-radius: 10px; color: #0d1117; font-weight: 600; margin: 4px 0; }
+  #ficha p { white-space: pre-wrap; margin: 6px 0; }
+  #ficha { box-shadow: 0 10px 32px rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.08); animation: aparecer .14s ease-out; }
+  #ficha.edit { border-top: 3px solid #1f6feb; }
+  @keyframes aparecer { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  #ficha .nombre { font-size: 17px; font-weight: 700; line-height: 1.3; color: #fff; margin: 2px 0 4px; }
+  #ficha p { line-height: 1.5; color: #c9d1d9; }
+  #ficha button.pri, #elem button.pri { background: #1f6feb; }
+  #ficha button.peligro { color: #ff7b72; }
+  #elem button:focus-visible, #ficha button:focus-visible, #ficha input:focus-visible, #ficha textarea:focus-visible, #elem select:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
+  #ficha .acciones { position: sticky; bottom: -10px; background: rgba(13,17,23,.97); padding: 8px 0 4px; margin: 4px 0 -4px; }
+  #ficha.edit img.foto { max-height: 20vh; }
+  @media (prefers-reduced-motion: reduce) { #ficha { animation: none; } }
+  @media (max-width: 759px) { #ficha { left: 0; right: 0; bottom: 0; width: auto; border-radius: 14px 14px 0 0; max-height: 55vh; } }
+  #recorrido { display: none; position: absolute; right: 12px; bottom: 70px; width: min(320px, calc(100% - 24px)); max-height: 55vh; overflow: auto; background: rgba(13,17,23,.92); border-radius: 12px; padding: 10px 12px; font-size: 14px; z-index: 5; }
+  #recorrido .titulo { font-weight: 600; padding-bottom: 6px; }
+  #recorrido .fila2 { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
+  #recorrido button, #gira button { padding: 6px 12px; font-size: 14px; border-radius: 9px; }
+  #recorrido button.pri, #gira button.pri { background: #1f6feb; }
+  #recorrido .fila { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid rgba(255,255,255,.08); }
+  #recorrido .fila.sel { background: rgba(255,255,255,.08); }
+  #recorrido .fila .ic { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #8b949e; color: #0d1117; font-size: 12px; font-weight: 700; flex: none; }
+  #recorrido .fila .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  #recorrido .vacio { color: #8b949e; padding: 6px 0; }
+  #recorrido label.campo { display: block; margin: 8px 0; color: #8b949e; }
+  #recorrido input[type=text], #recorrido textarea { width: 100%; box-sizing: border-box; font: inherit; color: #fff; background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 7px 9px; margin-top: 3px; }
+  #recorrido button:focus-visible, #gira button:focus-visible, #recorrido input:focus-visible, #recorrido textarea:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
+  #gira { display: none; position: absolute; left: 50%; transform: translateX(-50%); bottom: 70px; width: min(520px, calc(100% - 24px)); box-sizing: border-box; background: rgba(13,17,23,.95); border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 12px 16px; z-index: 7; box-shadow: 0 10px 32px rgba(0,0,0,.5); flex-direction: column; gap: 6px; }
+  #gira .paso { color: #8b949e; font-size: 13px; }
+  #gira .nombre { font-size: 17px; font-weight: 700; color: #fff; line-height: 1.3; }
+  #gira .cuerpo { color: #c9d1d9; line-height: 1.5; white-space: pre-wrap; }
+  #gira .acc { display: flex; gap: 6px; margin-top: 4px; }
+  #gira .acc .esp { flex: 1; }
+  #gira select { font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 9px; background: #161b22; color: #fff; border: 1px solid #30363d; }
+  #mini { display: none; position: absolute; left: 12px; top: 112px; width: 176px; height: 176px; border-radius: 12px; background: rgba(13,17,23,.82); border: 1px solid rgba(255,255,255,.1); z-index: 3; cursor: crosshair; touch-action: none; }
+</style>
+<script type="importmap">
+{ "imports": { "playcanvas": "https://cdn.jsdelivr.net/npm/playcanvas@2.24.4/build/playcanvas.mjs" } }
+</script>
+</head>
+<body>
+<canvas id="lienzo"></canvas>
+<canvas id="capa"></canvas>
+<div id="ui">
+  <div id="barra">
+    <button id="btnVR" disabled>Entrar en VR</button>
+    <button id="btnAR" disabled>Ver en AR</button>
+    <button id="btnSalir" class="sec" style="display:none">Salir</button>
+    <button id="btnModo" class="sec" style="display:none">Ver: Splat</button>
+    <button id="btnMedir" class="sec">Medir</button>
+    <button id="btnDeshacer" class="sec" disabled>Deshacer</button>
+    <button id="btnBorrar" class="sec" disabled>Borrar medidas</button>
+    <div id="grupoMedir" style="display:none; gap:8px; flex-wrap:wrap">
+      <button id="btnEjeX" class="sec">Eje X</button>
+      <button id="btnEjeY" class="sec">Eje Y</button>
+      <button id="btnEjeZ" class="sec">Eje Z (vertical)</button>
+      <button id="btnRecto" class="sec">Recto (Shift)</button>
+    </div>
+    <button id="btnCaptura" class="sec">Captura</button>
+    <button id="btnElem" class="sec">Elementos</button>
+    <button id="btnRecorrido" class="sec">Recorrido</button>
+    <button id="btnMini" class="sec">Minimapa</button>
+    <button id="btnPelota" class="sec">Pelota (F)</button>
+    <button id="btnQuitarPelota" class="sec" style="display:none">Quitar pelota</button>
+    <button id="btnAjustes" class="sec">Ajustes</button>
+  </div>
+  <div id="controlesAR">
+    <button id="arMas" class="sec">Más grande</button>
+    <button id="arMenos" class="sec">Más pequeño</button>
+    <button id="arReal" class="sec">Tamaño real</button>
+    <button id="arGirar" class="sec">Girar 15°</button>
+    <button id="arSalir" class="sec">Salir de AR</button>
+  </div>
+  <canvas id="mini" width="176" height="176" title="Minimapa: toca un punto libre para ir"></canvas>
+  <div id="lista"></div>
+  <div id="elem">
+    <div class="titulo">Elementos del espacio</div>
+    <div class="fila2" id="elemAgregar">
+      <button id="btnAddNota" class="sec">+ Nota</button>
+      <button id="btnAddImg" class="sec">+ Imagen</button>
+      <button id="btnAddObj" class="sec">+ Objeto 3D</button>
+    </div>
+    <div class="fila2" id="elemTipos"></div>
+    <input id="elemBuscar" type="search" placeholder="Buscar en títulos, textos y etiquetas" autocomplete="off">
+    <select id="elemEtiqueta"></select>
+    <div id="elemLista"></div>
+    <div class="fila2" id="elemArchivo">
+      <button id="btnGuardarJson" class="sec">Guardar anotaciones</button>
+      <button id="btnCargarJson" class="sec">Cargar archivo</button>
+      <button id="btnDescartar" class="sec" title="Borra el borrador de este navegador y vuelve al archivo publicado">Descartar borrador</button>
+    </div>
+  </div>
+  <div id="ficha"></div>
+  <div id="recorrido">
+    <div class="titulo">Recorrido guiado</div>
+    <div class="fila2">
+      <button id="btnVistaAdd" class="sec">+ Guardar vista actual</button>
+      <button id="btnPlay" class="pri">Reproducir</button>
+    </div>
+    <div id="vistaLista"></div>
+    <div id="vistaEdit"></div>
+  </div>
+  <div id="gira">
+    <div class="paso" id="giraPaso"></div>
+    <div class="nombre" id="giraNombre"></div>
+    <div class="cuerpo" id="giraTexto"></div>
+    <div class="acc"><button id="giraPrev" class="sec">Anterior</button><button id="giraNext" class="pri">Siguiente</button><span class="esp"></span><select id="giraVel" title="Velocidad de las transiciones"><option value="1.7">Lenta</option><option value="1" selected>Normal</option><option value="0.55">Rápida</option></select><button id="giraSalir" class="sec">Salir</button></div>
+  </div>
+  <div id="ajustes"></div>
+  <div id="estado">Cargando el motor…</div>
+</div>
+
+<script type="module">
+import * as pc from 'playcanvas';
+
+/* ---------- Parámetros de la dirección ---------- */
+const params = new URLSearchParams(location.search);
+const SPLAT_URL = params.get('splat') || 'splat.ply';
+const MODELO_URL = params.get('modelo') || (params.get('splat') ? null : 'BR1.glb');   // malla .glb; por defecto BR1.glb
+const HAY_SPLAT = !!params.get('splat') || !MODELO_URL;  // sin parámetros se busca splat.ply
+const ESCALA = parseFloat(params.get('escala')) || 1;
+const ESCALA_AR = parseFloat(params.get('escalaAR')) || 0.1;
+const VOLTEAR = params.get('voltear') !== '0';
+const SUELO = parseFloat(params.get('suelo')) || 0;
+const INICIO = (params.get('inicio') || '0,0').split(',').map(Number);
+const INICIO_X = isFinite(INICIO[0]) ? INICIO[0] : 0;
+const INICIO_Z = isFinite(INICIO[1]) ? INICIO[1] : 0;
+const INICIO_DADO = params.has('inicio');
+const ini = { x: INICIO_X, z: INICIO_Z, piso: 0 };   // punto de arranque (metros del modelo); piso = altura del suelo ahí
+const DENTRO = params.get('dentro') !== '0';   // por defecto se entra al espacio; ?dentro=0 da la vista exterior
+let OJOS = parseFloat(params.get('ojos')) || 1.6;
+
+/* ---------- Ajustes de navegación (se recuerdan en este navegador) ---------- */
+const AJ_BASE = { velocidad: 2, suavidad: 0.5, sensibilidad: 0.3, rueda: 1, fov: 60, invV: false, invH: false };
+const AJ = { ...AJ_BASE };
+try { Object.assign(AJ, JSON.parse(localStorage.getItem('visorXR_ajustes') || '{}')); } catch (e) { /* sin almacenamiento: se usan los valores base */ }
+
+const $ = (id) => document.getElementById(id);
+const estado = (t) => { $('estado').textContent = t; };
+const esIphone = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+/* ---------- Aplicación (WebGL2: es el modo que funciona con WebXR) ---------- */
+const canvas = $('lienzo');
+const device = await pc.createGraphicsDevice(canvas, {
+    deviceTypes: [pc.DEVICETYPE_WEBGL2],
+    antialias: false,
+    xrCompatible: true
+});
+device.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+const app = new pc.Application(canvas, { graphicsDevice: device });
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+window.addEventListener('resize', () => app.resizeCanvas());
+app.start();
+
+/* ---------- Escena: rig (origen del usuario en XR) > cámara ---------- */
+const rig = new pc.Entity('rig');
+const cam = new pc.Entity('camara');
+cam.addComponent('camera', {
+    clearColor: new pc.Color(0.05, 0.07, 0.10, 1),
+    fov: AJ.fov,
+    nearClip: 0.05,
+    farClip: 1000
+});
+rig.addChild(cam);
+app.root.addChild(rig);
+
+const mundo = new pc.Entity('mundo');          // lleva la escala y la posición del splat
+const splatEntidad = new pc.Entity('splat');   // lleva el giro y el centrado
+const modeloEntidad = new pc.Entity('modelo'); // contiene la malla .glb
+mundo.addChild(splatEntidad);
+mundo.addChild(modeloEntidad);
+app.scene.ambientLight = new pc.Color(1, 1, 1);  // luz pareja para ver las texturas de la malla tal cual
+app.root.addChild(mundo);
+mundo.setLocalScale(ESCALA, ESCALA, ESCALA);
+
+/* ---------- Carga del splat ---------- */
+let cargado = false;
+const orbita = { yaw: 30, pitch: 15, dist: 5, destino: new pc.Vec3(0, 1, 0) };
+const posDentro = new pc.Vec3(0, OJOS * ESCALA, 0);   // posición del observador en la vista "dentro"
+
+/* ---------- Colisión: cuadrícula de voxeles ocupados (en metros del modelo) ---------- */
+const COLISION = params.get('colision') !== '0';   // ?colision=0 la desactiva
+let VOXEL = 0.05;         // tamaño del cubo: 5 cm para mallas, 15 cm para splats (se ajusta al cargar)
+let RADIO_CUERPO = 0.15;
+let solido = new Map();            // voxel -> cantidad de puntos que caen dentro
+let umbralSolido = 1;
+let hayColision = false;   // la rejilla se usa para bloquear el paso
+let hayRejilla = false;    // la rejilla existe (también sirve para medir)
+const topes = { min: [0, 0, 0], max: [0, 0, 0] };
+const llave = (ix, iy, iz) => ((ix + 4096) * 8192 + (iy + 4096)) * 8192 + (iz + 4096);
+function marcar(x, y, z) {
+    const ix = Math.floor(x / VOXEL), iy = Math.floor(y / VOXEL), iz = Math.floor(z / VOXEL);
+    if (Math.abs(ix) > 4000 || Math.abs(iy) > 4000 || Math.abs(iz) > 4000) return;
+    const k = llave(ix, iy, iz);
+    solido.set(k, (solido.get(k) || 0) + 1);
+}
+function ocupado(x, y, z) {
+    const k = llave(Math.floor(x / VOXEL), Math.floor(y / VOXEL), Math.floor(z / VOXEL));
+    return (solido.get(k) || 0) >= umbralSolido;
+}
+// Splat: los centros de las gaussianas, pasados al sistema del modelo con la transformación de la entidad
+function agregarSplat(centros, m) {
+    VOXEL = 0.15; RADIO_CUERPO = 0.25;   // los centros de un splat son poco densos: cubos más grandes
+    const d = m.data;
+    for (let i = 0; i + 2 < centros.length; i += 3) {
+        const x = centros[i], y = centros[i + 1], z = centros[i + 2];
+        marcar(d[0] * x + d[4] * y + d[8] * z + d[12], d[1] * x + d[5] * y + d[9] * z + d[13], d[2] * x + d[6] * y + d[10] * z + d[14]);
+    }
+    umbralSolido = 3;   // ignora gaussianas sueltas (flotantes)
+}
+// Malla: cada triángulo se rellena con puntos separados como máximo un cubo para que no queden huecos
+function agregarMalla(entidad) {
+    VOXEL = 0.05; RADIO_CUERPO = 0.15;
+    const pos = [], idx = [];
+    const a = new pc.Vec3(), b = new pc.Vec3(), c = new pc.Vec3(), p = new pc.Vec3();
+    for (const render of entidad.findComponents('render')) {
+        for (const mi of render.meshInstances) {
+            const mesh = mi.mesh;
+            const nv = mesh.getPositions(pos);
+            if (!nv) continue;
+            const ni = mesh.getIndices(idx);
+            const mt = mi.node.getWorldTransform();
+            const mundoAModelo = (i, out) => { out.set(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); mt.transformPoint(out, out); out.mulScalar(1 / ESCALA); };
+            const total = ni > 0 ? ni : nv;
+            for (let t = 0; t + 2 < total; t += 3) {
+                mundoAModelo(ni > 0 ? idx[t] : t, a);
+                mundoAModelo(ni > 0 ? idx[t + 1] : t + 1, b);
+                mundoAModelo(ni > 0 ? idx[t + 2] : t + 2, c);
+                const borde = Math.max(a.distance(b), b.distance(c), c.distance(a));
+                const n = Math.min(64, Math.max(1, Math.ceil(borde / VOXEL)));
+                for (let i = 0; i <= n; i++) {
+                    for (let j = 0; j <= n - i; j++) {
+                        const u = i / n, v = j / n;
+                        p.set(a.x + (b.x - a.x) * u + (c.x - a.x) * v, a.y + (b.y - a.y) * u + (c.y - a.y) * v, a.z + (b.z - a.z) * u + (c.z - a.z) * v);
+                        marcar(p.x, p.y, p.z);
+                    }
+                }
+            }
+        }
+    }
+    umbralSolido = 1;
+}
+// Calcula los límites de lo sólido y activa la colisión
+function cerrarColision() {
+    if (!solido.size) return;
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (const [k, n] of solido) {
+        if (n < umbralSolido) continue;
+        const iz = k % 8192 - 4096;
+        const iy = Math.floor(k / 8192) % 8192 - 4096;
+        const ix = Math.floor(k / 67108864) - 4096;
+        const v = [ix, iy, iz];
+        for (let e = 0; e < 3; e++) { mn[e] = Math.min(mn[e], v[e] * VOXEL); mx[e] = Math.max(mx[e], (v[e] + 1) * VOXEL); }
+    }
+    if (!isFinite(mn[0])) return;
+    topes.min = mn; topes.max = mx;
+    hayRejilla = true;
+    hayColision = COLISION;
+}
+// Con splat= y modelo= a la vez, cada fuente guarda su propia rejilla; la que se ve es la que bloquea, mide y sostiene la pelota
+const fuentes = {};                       // 'splat' | 'malla' -> rejilla y punto de entrada
+const listo = { splat: false, malla: false };
+let modo = (params.get('ver') === 'malla' && MODELO_URL) ? 'malla' : (HAY_SPLAT ? 'splat' : 'malla');   // la que se prefiere ver
+let modoAplicado = null;
+function nuevaRejilla() { solido = new Map(); hayRejilla = false; hayColision = false; }
+function registrarFuente(nombre) {
+    fuentes[nombre] = { solido, VOXEL, RADIO_CUERPO, umbral: umbralSolido, min: topes.min.slice(), max: topes.max.slice(), ini: { ...ini }, rejilla: hayRejilla };
+    listo[nombre] = true;
+}
+function activarFuente(nombre) {
+    const f = fuentes[nombre];
+    if (!f) return;
+    solido = f.solido; VOXEL = f.VOXEL; RADIO_CUERPO = f.RADIO_CUERPO; umbralSolido = f.umbral;
+    topes.min = f.min.slice(); topes.max = f.max.slice();
+    Object.assign(ini, f.ini);
+    hayRejilla = f.rejilla; hayColision = f.rejilla && COLISION;
+}
+const modoEfectivo = () => (listo[modo] ? modo : (listo.splat ? 'splat' : (listo.malla ? 'malla' : null)));
+function aplicarModo() {
+    const m = modoEfectivo();
+    if (!m) return;
+    splatEntidad.enabled = m === 'splat';
+    modeloEntidad.enabled = m === 'malla';
+    activarFuente(m);   // siempre: una carga que termina después deja sus globales puestos y hay que devolver la rejilla de lo que se ve
+    if (modoAplicado !== m) {
+        if (modoAplicado && cargado) {
+            if (pelota.activa) quitarPelota();   // la pelota estaba apoyada en la otra rejilla
+            // conserva la posición; si queda dentro de algo sólido de la otra fuente, vuelve al punto de entrada
+            if (DENTRO && hayColision && chocaCuerpo(posDentro.x / ESCALA, posDentro.y / ESCALA, posDentro.z / ESCALA)) {
+                posDentro.set(ini.x * ESCALA, (ini.piso + OJOS) * ESCALA, ini.z * ESCALA);
+            }
+            estado(m === 'splat' ? 'Mostrando el splat: colisión y medición con cubos de 15 cm (menos precisas que la malla).' : 'Mostrando la malla: colisión y medición con cubos de 5 cm.');
+        }
+        modoAplicado = m;
+    }
+    const ambos = listo.splat && listo.malla;
+    $('btnModo').style.display = ambos ? 'inline-block' : 'none';
+    $('btnModo').textContent = 'Ver: ' + (m === 'splat' ? 'Splat' : 'Malla');
+    $('btnModo').title = 'Alternar entre el splat y la malla';
+}
+// Busca un punto libre cerca del centro (en espiral) y le pone los ojos a altura de persona sobre el suelo.
+// El suelo de cada columna es el sólido más bajo de su entorno (así un hueco en el piso del escaneo no lo confunde con el techo);
+// entre los puntos libres se elige el más cercano al centro de los que están a la altura de suelo más baja.
+function elegirInicio() {
+    if (INICIO_DADO || !hayRejilla) return;
+    const cx = (topes.min[0] + topes.max[0]) / 2, cz = (topes.min[2] + topes.max[2]) / 2;
+    const sueloEn = (x, z) => {
+        let mejor = Infinity;
+        for (const [dx, dz] of [[0, 0], [VOXEL, 0], [-VOXEL, 0], [0, VOXEL], [0, -VOXEL]]) {
+            for (let y = topes.min[1]; y <= topes.max[1] && y < mejor; y += VOXEL) {
+                if (ocupado(x + dx, y, z + dz)) { mejor = y + VOXEL; break; }
+            }
+        }
+        return mejor;
+    };
+    const candidatos = [];
+    for (let r = 0; r <= 8; r += 0.5) {
+        const pasos = r === 0 ? 1 : Math.ceil(r * 8);
+        for (let i = 0; i < pasos; i++) {
+            const a = (i / pasos) * Math.PI * 2;
+            const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+            const piso = sueloEn(x, z);
+            if (isFinite(piso) && !chocaCuerpo(x, piso + OJOS, z)) candidatos.push({ x, z, piso });
+        }
+    }
+    if (!candidatos.length) return;
+    const masBajo = Math.min(...candidatos.map((c) => c.piso));
+    const elegido = candidatos.find((c) => c.piso <= masBajo + 0.5);   // candidatos va de cerca a lejos del centro
+    ini.x = elegido.x; ini.z = elegido.z; ini.piso = elegido.piso;
+}
+// ¿El cuerpo en (x, y, z) (metros del modelo) choca con algo sólido?
+function chocaCuerpo(x, y, z) {
+    const r = RADIO_CUERPO;
+    const alturas = [];
+    if (DENTRO) { for (let h = 0.5 - OJOS; h <= 0.001; h += 0.25) alturas.push(h); }   // desde 50 cm sobre el piso hasta la altura de los ojos
+    else { alturas.push(-0.2, 0, 0.2); }
+    for (const h of alturas) {
+        if (ocupado(x, y + h, z) || ocupado(x + r, y + h, z) || ocupado(x - r, y + h, z) || ocupado(x, y + h, z + r) || ocupado(x, y + h, z - r)) return true;
+    }
+    return false;
+}
+// Mueve la posición (unidades del mundo) eje por eje: si un eje choca, se desliza por los otros
+function moverConColision(pos, dx, dy, dz) {
+    const sube = [dx, dy, dz];
+    const eje = ['x', 'y', 'z'];
+    const atrapado = hayColision && chocaCuerpo(pos.x / ESCALA, pos.y / ESCALA, pos.z / ESCALA);
+    for (let e = 0; e < 3; e++) {
+        if (!sube[e]) continue;
+        const antes = pos[eje[e]];
+        pos[eje[e]] = antes + sube[e];
+        if (hayColision && !atrapado && chocaCuerpo(pos.x / ESCALA, pos.y / ESCALA, pos.z / ESCALA)) pos[eje[e]] = antes;
+    }
+    if (COLISION) {
+        const piso = (DENTRO ? ini.piso + 0.3 : 0) * ESCALA;
+        if (pos.y < piso) pos.y = piso;
+        if (hayColision) {
+            pos.x = Math.min(Math.max(pos.x, (topes.min[0] - 1) * ESCALA), (topes.max[0] + 1) * ESCALA);
+            pos.z = Math.min(Math.max(pos.z, (topes.min[2] - 1) * ESCALA), (topes.max[2] + 1) * ESCALA);
+        }
+    }
+}
+
+// Avanza (o retrocede) en horizontal según hacia dónde mira la vista "dentro"
+function avanzarDentro(metros) {
+    const ang = -orbita.yaw * pc.math.DEG_TO_RAD;
+    moverConColision(posDentro, -Math.sin(ang) * metros * ESCALA, 0, -Math.cos(ang) * metros * ESCALA);
+}
+
+async function prepararSpz() {
+    if (!/\.spz(\?|$)/i.test(SPLAT_URL)) return;
+    try {
+        const mod = await import('https://cdn.jsdelivr.net/npm/playcanvas@2.24.4/scripts/esm/parsers/spz-parser.mjs');
+        app.loader.getHandler('gsplat').addParser(new mod.SpzParser(app));
+    } catch (e) {
+        console.warn('No se pudo registrar el lector SPZ:', e);
+    }
+}
+
+await prepararSpz();
+
+// Deja la vista lista una vez que el archivo cargó. alto = mitad de la altura; radio = mitad de la dimensión mayor
+function ajustarVista(alto, radio) {
+    orbita.destino.set(0, alto * ESCALA, 0);
+    orbita.dist = Math.max(radio * ESCALA * 2.2, 1.5);
+    if (DENTRO) {
+        orbita.pitch = 0;
+        posDentro.set(ini.x * ESCALA, (ini.piso + OJOS) * ESCALA, ini.z * ESCALA);
+    }
+    cargado = true;
+    estado((DENTRO ? 'Listo. Arrastra para mirar, W A S D para moverte, E subir, Q bajar.' : 'Listo. Arrastra para girar, rueda para acercar, W A S D para desplazarte, E subir, Q bajar.') + (esIphone ? ' Este iPhone no admite WebXR en el navegador: solo vista en pantalla.' : ''));
+    actualizarBotones();
+}
+
+if (HAY_SPLAT) {
+    estado('Cargando el splat: ' + SPLAT_URL + ' …');
+    const asset = new pc.Asset('splat', 'gsplat', { url: SPLAT_URL });
+    asset.on('error', (err) => {
+        estado('No se pudo cargar "' + SPLAT_URL + '". Revisa que el archivo esté junto a esta página y que la dirección tenga ?splat=nombre.ply. Detalle: ' + err);
+    });
+    asset.ready(() => {
+        splatEntidad.addComponent('gsplat', { asset });
+        if (VOLTEAR) splatEntidad.setLocalEulerAngles(0, 0, 180);
+
+        // Límites del splat en su propio sistema de coordenadas
+        const caja = asset.resource.aabb;
+        const c = caja.center;
+        const h = caja.halfExtents;
+        // Con el giro de 180° sobre Z, x e y cambian de signo
+        const cx = VOLTEAR ? -c.x : c.x;
+        const cy = VOLTEAR ? -c.y : c.y;
+        const cz = c.z;
+        // Centrado en x y z; el punto más bajo queda en y = 0 (más el ajuste "suelo")
+        splatEntidad.setLocalPosition(-cx, h.y - cy - SUELO, -cz);
+        nuevaRejilla();
+        if (asset.resource.centers) agregarSplat(asset.resource.centers, splatEntidad.getLocalTransform());
+        cerrarColision();
+        elegirInicio();
+        registrarFuente('splat');
+        aplicarModo();
+        if (!cargado) ajustarVista(h.y, Math.max(h.x, h.y, h.z));
+    });
+    app.assets.add(asset);
+    app.assets.load(asset);
+}
+
+if (MODELO_URL) {
+    estado('Cargando la malla: ' + MODELO_URL + ' …');
+    const assetModelo = new pc.Asset('modelo', 'container', { url: MODELO_URL });
+    assetModelo.on('error', (err) => {
+        estado('No se pudo cargar "' + MODELO_URL + '". Revisa que el archivo esté junto a esta página y que la dirección tenga ?modelo=nombre.glb. Detalle: ' + err);
+    });
+    assetModelo.ready(() => {
+        const entidad = assetModelo.resource.instantiateRenderEntity();
+        modeloEntidad.addChild(entidad);
+
+        // Límites de la malla (en metros del archivo): se unen las cajas de todas sus piezas
+        const caja = new pc.BoundingBox();
+        let primera = true;
+        for (const render of entidad.findComponents('render')) {
+            for (const pieza of render.meshInstances) {
+                if (primera) { caja.copy(pieza.aabb); primera = false; } else { caja.add(pieza.aabb); }
+            }
+        }
+        if (primera) { estado('La malla no tiene geometría visible.'); return; }
+        const c = caja.center.clone().mulScalar(1 / ESCALA);          // la caja viene en coordenadas del mundo con escala
+        const h = caja.halfExtents.clone().mulScalar(1 / ESCALA);
+        modeloEntidad.setLocalPosition(-c.x, h.y - c.y - SUELO, -c.z);
+        nuevaRejilla();
+        agregarMalla(entidad);
+        cerrarColision();
+        elegirInicio();
+        registrarFuente('malla');
+        aplicarModo();
+        if (!cargado) ajustarVista(h.y, Math.max(h.x, h.y, h.z));
+    });
+    app.assets.add(assetModelo);
+    app.assets.load(assetModelo);
+}
+
+/* ---------- Vista de escritorio: órbita con puntero ---------- */
+const punteros = new Map();
+let distPellizco = 0;
+const dist2 = () => {
+    const p = [...punteros.values()];
+    return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+};
+canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    punteros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (punteros.size === 2) distPellizco = dist2();
+});
+canvas.addEventListener('pointermove', (e) => {
+    const p = punteros.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    if (punteros.size === 1) {
+        orbita.yaw -= dx * AJ.sensibilidad * (AJ.invH ? -1 : 1);
+        orbita.pitch = Math.max(-85, Math.min(85, orbita.pitch + dy * AJ.sensibilidad * (AJ.invV ? -1 : 1)));
+    } else if (punteros.size === 2) {
+        const d = dist2();
+        if (d > 0 && distPellizco > 0) {
+            if (DENTRO) avanzarDentro((d - distPellizco) * 0.02 * AJ.rueda);
+            else orbita.dist = Math.max(0.3, orbita.dist * distPellizco / d);
+        }
+        distPellizco = d;
+    }
+});
+const soltar = (e) => { punteros.delete(e.pointerId); };
+canvas.addEventListener('pointerup', soltar);
+canvas.addEventListener('pointercancel', soltar);
+canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const f = 1 + 0.1 * AJ.rueda;
+    if (DENTRO) avanzarDentro((e.deltaY > 0 ? -0.3 : 0.3) * AJ.rueda);
+    else orbita.dist = Math.max(0.3, e.deltaY > 0 ? orbita.dist * f : orbita.dist / f);
+}, { passive: false });
+
+function actualizarOrbita() {
+    if (DENTRO) {
+        cam.setPosition(posDentro);
+        cam.setEulerAngles(orbita.pitch, -orbita.yaw, 0);
+        return;
+    }
+    const yaw = orbita.yaw * pc.math.DEG_TO_RAD;
+    const pitch = orbita.pitch * pc.math.DEG_TO_RAD;
+    const d = orbita.dist;
+    cam.setPosition(
+        orbita.destino.x + d * Math.sin(yaw) * Math.cos(pitch),
+        orbita.destino.y + d * Math.sin(pitch),
+        orbita.destino.z + d * Math.cos(yaw) * Math.cos(pitch)
+    );
+    cam.lookAt(orbita.destino);
+}
+
+/* ---------- WebXR: disponibilidad y botones ---------- */
+function actualizarBotones() {
+    const vr = app.xr.supported && app.xr.isAvailable(pc.XRTYPE_VR);
+    const ar = app.xr.supported && app.xr.isAvailable(pc.XRTYPE_AR);
+    $('btnVR').disabled = !(cargado && vr);
+    $('btnAR').disabled = !(cargado && ar);
+    $('btnVR').title = vr ? '' : 'Este navegador o dispositivo no ofrece VR';
+    $('btnAR').title = ar ? '' : 'Este navegador o dispositivo no ofrece AR (en iPhone no existe en el navegador)';
+}
+app.xr.on('available:' + pc.XRTYPE_VR, actualizarBotones);
+app.xr.on('available:' + pc.XRTYPE_AR, actualizarBotones);
+actualizarBotones();
+
+// El panel de botones sigue visible dentro de la AR del celular (superposición DOM)
+app.xr.domOverlay.root = $('ui');
+// Un toque sobre un botón no debe contar como "colocar el modelo"
+for (const el of document.querySelectorAll('button')) {
+    el.addEventListener('beforexrselect', (e) => e.preventDefault());
+}
+
+$('btnVR').addEventListener('click', () => {
+    app.xr.start(cam.camera, pc.XRTYPE_VR, pc.XRSPACE_LOCALFLOOR, {
+        callback: (err) => { if (err) estado('No se pudo iniciar VR: ' + err.message); }
+    });
+});
+$('btnAR').addEventListener('click', () => {
+    app.xr.start(cam.camera, pc.XRTYPE_AR, pc.XRSPACE_LOCALFLOOR, {
+        callback: (err) => { if (err) estado('No se pudo iniciar AR: ' + err.message); }
+    });
+});
+const salir = () => { if (app.xr.active) app.xr.end(); };
+$('btnSalir').addEventListener('click', salir);
+$('arSalir').addEventListener('click', salir);
+
+app.xr.on('error', (err) => estado('Error de WebXR: ' + err.message));
+
+/* ---------- Sesión VR: caminar por el espacio ---------- */
+const VELOCIDAD = 1.5;     // metros por segundo (palanca izquierda)
+const GIRO = 90;           // grados por segundo (palanca derecha)
+const adelante = new pc.Vec3();
+const lateral = new pc.Vec3();
+const antes = new pc.Vec3();
+const despues = new pc.Vec3();
+
+function moverVR(dt) {
+    for (const fuente of app.xr.input.inputSources) {
+        const gp = fuente.gamepad;
+        if (!gp || gp.axes.length < 4) continue;
+        const ex = gp.axes[2];
+        const ey = gp.axes[3];
+        if (Math.abs(ex) < 0.15 && Math.abs(ey) < 0.15) continue;
+        if (fuente.handedness === 'left') {
+            adelante.copy(cam.forward);
+            adelante.y = 0;
+            if (adelante.lengthSq() < 1e-6) continue;
+            adelante.normalize();
+            lateral.copy(cam.right);
+            lateral.y = 0;
+            lateral.normalize();
+            rig.translate(
+                (adelante.x * -ey + lateral.x * ex) * VELOCIDAD * dt, 0,
+                (adelante.z * -ey + lateral.z * ex) * VELOCIDAD * dt
+            );
+        } else if (fuente.handedness === 'right' && Math.abs(ex) > 0.15) {
+            // Giro alrededor de la cabeza, no del origen del rig
+            antes.copy(cam.getPosition());
+            rig.rotate(0, -ex * GIRO * dt, 0);
+            despues.copy(cam.getPosition());
+            rig.translate(antes.x - despues.x, 0, antes.z - despues.z);
+        }
+    }
+}
+
+/* ---------- Sesión AR: colocar el splat sobre una superficie ---------- */
+const material = new pc.StandardMaterial();
+material.useLighting = false;
+material.emissive = new pc.Color(0.2, 1, 0.8);
+material.update();
+const reticula = new pc.Entity('reticula');
+reticula.addComponent('render', { type: 'cylinder', material });
+reticula.setLocalScale(0.15, 0.004, 0.15);
+reticula.enabled = false;
+app.root.addChild(reticula);
+
+let escalaAR = ESCALA_AR;
+let hayImpacto = false;
+let colocado = false;
+let colorFondo = null;
+
+function aplicarEscalaAR() {
+    mundo.setLocalScale(escalaAR, escalaAR, escalaAR);
+}
+$('arMas').addEventListener('click', () => { escalaAR *= 1.25; aplicarEscalaAR(); });
+$('arMenos').addEventListener('click', () => { escalaAR /= 1.25; aplicarEscalaAR(); });
+$('arReal').addEventListener('click', () => { escalaAR = 1; aplicarEscalaAR(); });
+$('arGirar').addEventListener('click', () => { mundo.rotate(0, 15, 0); });
+
+function iniciarAR() {
+    colorFondo = cam.camera.clearColor.clone();
+    cam.camera.clearColor = new pc.Color(0, 0, 0, 0);   // fondo transparente: se ve la cámara del celular
+    rig.setPosition(0, 0, 0);
+    rig.setEulerAngles(0, 0, 0);
+    escalaAR = ESCALA_AR;
+    aplicarEscalaAR();
+    mundo.enabled = false;
+    colocado = false;
+    hayImpacto = false;
+    $('controlesAR').style.display = 'flex';
+    $('barra').style.display = 'none';
+    estado('Apunta al piso o a una mesa y mueve el celular despacio. Cuando aparezca el círculo, toca para colocar.');
+
+    if (app.xr.hitTest.supported) {
+        app.xr.hitTest.start({
+            spaceType: pc.XRSPACE_VIEWER,
+            callback: (err, fuenteImpacto) => {
+                if (err) { estado('Este equipo no detecta superficies; toca para colocar el modelo delante de ti.'); return; }
+                fuenteImpacto.on('result', (posicion, rotacion) => {
+                    hayImpacto = true;
+                    reticula.enabled = true;
+                    reticula.setPosition(posicion);
+                    reticula.setRotation(rotacion);
+                });
+            }
+        });
+    } else {
+        estado('Este equipo no detecta superficies; toca para colocar el modelo delante de ti.');
+    }
+}
+
+function terminarAR() {
+    cam.camera.clearColor = colorFondo || new pc.Color(0.05, 0.07, 0.10, 1);
+    reticula.enabled = false;
+    mundo.enabled = true;
+    mundo.setLocalScale(ESCALA, ESCALA, ESCALA);
+    mundo.setPosition(0, 0, 0);
+    mundo.setEulerAngles(0, 0, 0);
+    $('controlesAR').style.display = 'none';
+    $('barra').style.display = 'flex';
+}
+
+app.xr.input.on('select', () => {
+    if (app.xr.type !== pc.XRTYPE_AR) return;
+    if (hayImpacto) {
+        mundo.setPosition(reticula.getPosition());
+    } else {
+        // Sin detección de superficies: 1,5 m delante de la cámara, al nivel del piso de referencia
+        const p = cam.getPosition();
+        const f = cam.forward;
+        mundo.setPosition(p.x + f.x * 1.5, 0, p.z + f.z * 1.5);
+    }
+    mundo.enabled = true;
+    colocado = true;
+    estado('Colocado. Toca de nuevo para moverlo; usa los botones para cambiar el tamaño.');
+});
+
+/* ---------- Inicio y fin de sesión XR ---------- */
+app.xr.on('start', () => {
+    $('btnSalir').style.display = app.xr.type === pc.XRTYPE_VR ? 'inline-block' : 'none';
+    if (app.xr.type === pc.XRTYPE_AR) {
+        iniciarAR();
+    } else {
+        cam.setLocalPosition(0, 0, 0);
+        cam.setLocalEulerAngles(0, 0, 0);
+        rig.setPosition(ini.x * ESCALA, ini.piso * ESCALA, ini.z * ESCALA);
+        rig.setEulerAngles(0, 0, 0);
+        mundo.enabled = true;
+        estado('VR: palanca izquierda para caminar, derecha para girar.');
+    }
+});
+app.xr.on('end', () => {
+    if (reticula.enabled || $('controlesAR').style.display === 'flex') terminarAR();
+    $('btnSalir').style.display = 'none';
+    rig.setPosition(0, 0, 0);
+    rig.setEulerAngles(0, 0, 0);
+    estado('Sesión terminada. Arrastra para girar, rueda o pellizco para acercar.');
+    actualizarBotones();
+});
+
+/* ---------- Teclado: W A S D (mover), E / Q (subir / bajar) ---------- */
+const teclas = new Set();
+// Mientras se escribe en un campo de texto (título, etiqueta, nota) las teclas de la escena no actúan ni bloquean la letra
+const escribiendo = (e) => { const t = e.target; return !!t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /^(text|search|number|email|url)$/.test(t.type)) || t.isContentEditable); };
+const TECLA_DE_CODIGO = { KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd', KeyQ: 'q', KeyE: 'e' };   // por posición física, no por letra
+window.addEventListener('keydown', (e) => {
+    if (escribiendo(e)) { teclas.clear(); return; }
+    if (e.ctrlKey || e.altKey || e.metaKey) { teclas.clear(); return; }   // atajos del navegador: no mover
+    const k = TECLA_DE_CODIGO[e.code];
+    if (k) { teclas.add(k); e.preventDefault(); }
+});
+window.addEventListener('keyup', (e) => { const k = TECLA_DE_CODIGO[e.code]; if (k) teclas.delete(k); });
+// Si la ventana pierde el foco (o la pestaña se oculta) el navegador no avisa del keyup: se sueltan todas para que no se quede moviendo solo
+const soltarTeclas = () => { teclas.clear(); vel.f = vel.l = vel.v = 0; };
+window.addEventListener('blur', soltarTeclas);
+window.addEventListener('focus', soltarTeclas);
+document.addEventListener('visibilitychange', soltarTeclas);
+window.addEventListener('contextmenu', soltarTeclas);
+
+const vel = { f: 0, l: 0, v: 0 };   // velocidad suavizada en cada dirección (-1 a 1)
+function moverTeclado(dt) {
+    dt = Math.min(dt, 0.1);   // un cuadro muy largo no debe catapultar la cámara
+    const adelante = (teclas.has('w') ? 1 : 0) - (teclas.has('s') ? 1 : 0);
+    const lado = (teclas.has('d') ? 1 : 0) - (teclas.has('a') ? 1 : 0);
+    const vertical = (teclas.has('e') ? 1 : 0) - (teclas.has('q') ? 1 : 0);
+    const tau = AJ.suavidad * 0.35;   // segundos que tarda en alcanzar la velocidad
+    const k = tau > 0 ? 1 - Math.exp(-dt / tau) : 1;
+    vel.f += (adelante - vel.f) * k;
+    vel.l += (lado - vel.l) * k;
+    vel.v += (vertical - vel.v) * k;
+    if (!adelante && Math.abs(vel.f) < 0.01) vel.f = 0;
+    if (!lado && Math.abs(vel.l) < 0.01) vel.l = 0;
+    if (!vertical && Math.abs(vel.v) < 0.01) vel.v = 0;
+    if (!vel.f && !vel.l && !vel.v) return;
+    const y = orbita.yaw * pc.math.DEG_TO_RAD;
+    // dirección horizontal hacia donde mira la cámara (los dos modos usan convenciones de giro distintas)
+    const fx = DENTRO ? Math.sin(y) : -Math.sin(y);
+    const fz = -Math.cos(y);
+    const rx = -fz, rz = fx;
+    const paso = AJ.velocidad * ESCALA * dt;
+    moverConColision(DENTRO ? posDentro : orbita.destino, (fx * vel.f + rx * vel.l) * paso, vel.v * paso, (fz * vel.f + rz * vel.l) * paso);
+}
+
+/* ---------- Medición y captura ---------- */
+const capa = $('capa');
+const ctx = capa.getContext('2d');
+let midiendo = false;
+const medidas = [];      // cada una: { a: [x,y,z], b: [x,y,z] } en metros del modelo
+let pendiente = null;    // primer punto de una medida a medias
+let previo = null;       // segundo punto provisional (sigue al cursor)
+let resaltada = -1;      // medida señalada en la lista
+let ejeFijo = -1;        // -1 libre; 0, 1, 2 = medir solo a lo largo de X, Y (vertical) o Z
+let rectoFijo = false;   // botón "Recto": igual que mantener Shift
+let shiftOn = false;
+// Rotulado como en CAD (Rhino, Revit): Z es la vertical. El eje vertical del modelo (y) se llama Z; el del fondo (z) se llama Y.
+const EJES = [[1, 0, 0, 'X', '#f85149'], [0, 1, 0, 'Z', '#58a6ff'], [0, 0, 1, 'Y', '#3fb950']];
+const EJE_DE_TECLA = { x: 0, y: 2, z: 1 };   // tecla -> eje del modelo
+
+// Aplica la restricción al segundo punto: sobre un eje fijado, o con Shift/Recto al eje más cercano a la dirección del cursor
+function restringir(a, p) {
+    const v = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+    let e = ejeFijo;
+    if (e < 0 && (shiftOn || rectoFijo)) e = Math.abs(v[0]) >= Math.abs(v[1]) && Math.abs(v[0]) >= Math.abs(v[2]) ? 0 : (Math.abs(v[1]) >= Math.abs(v[2]) ? 1 : 2);
+    if (e < 0) return p;
+    const q = a.slice();
+    q[e] += v[e];
+    return q;
+}
+const fmt = (m) => (m >= 1 ? m.toFixed(2) + ' m' : Math.round(m * 100) + ' cm');
+const aMundo = (p) => new pc.Vec3(p[0] * ESCALA, p[1] * ESCALA, p[2] * ESCALA);
+
+// Rayo desde un punto de la pantalla; avanza por la rejilla hasta el primer sólido. Devuelve [x,y,z] en metros del modelo o null
+function puntoBajoPantalla(px, py) {
+    if (!hayRejilla) return null;
+    const r = canvas.getBoundingClientRect();
+    const o = cam.camera.screenToWorld(px - r.left, py - r.top, cam.camera.nearClip);
+    const f = cam.camera.screenToWorld(px - r.left, py - r.top, cam.camera.farClip);
+    const d = f.clone().sub(o).normalize();
+    const om = o.clone().mulScalar(1 / ESCALA);
+    const paso = VOXEL * 0.5;
+    for (let t = 0.05; t < 150; t += paso) {
+        const x = om.x + d.x * t, y = om.y + d.y * t, z = om.z + d.z * t;
+        if (!ocupado(x, y, z)) continue;
+        let lo = t - paso, hi = t;                         // afina el golpe entre el último paso libre y este
+        for (let i = 0; i < 5; i++) {
+            const m = (lo + hi) / 2;
+            if (ocupado(om.x + d.x * m, om.y + d.y * m, om.z + d.z * m)) hi = m; else lo = m;
+        }
+        return [om.x + d.x * hi, om.y + d.y * hi, om.z + d.z * hi];
+    }
+    return null;
+}
+function actualizarBotonesMedicion() {
+    $('btnMedir').textContent = midiendo ? 'Dejar de medir' : 'Medir';
+    $('btnMedir').classList.toggle('on', midiendo);
+    $('grupoMedir').style.display = midiendo ? 'flex' : 'none';
+    [['btnEjeX', 0], ['btnEjeY', 2], ['btnEjeZ', 1]].forEach(([id, e]) => $(id).classList.toggle('on', ejeFijo === e));
+    $('btnRecto').classList.toggle('on', rectoFijo);
+    $('btnDeshacer').disabled = !(medidas.length || pendiente);
+    $('btnBorrar').disabled = !(medidas.length || pendiente);
+    refrescarLista();
+}
+const largo = (m) => Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2]);
+// Lista de medidas: marcar = se muestra y sale en la captura; × = borrarla
+function refrescarLista() {
+    const caja = $('lista');
+    caja.innerHTML = '';
+    caja.style.display = medidas.length ? 'block' : 'none';
+    if (!medidas.length) return;
+    const t = document.createElement('div');
+    t.className = 'titulo'; t.textContent = 'Medidas: marca las que se muestran';
+    caja.appendChild(t);
+    medidas.forEach((m, i) => {
+        const fila = document.createElement('div');
+        fila.className = 'fila' + (m.vis ? '' : ' oculta');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.checked = m.vis; cb.id = 'med' + i;
+        cb.addEventListener('change', () => { m.vis = cb.checked; sucio = true; refrescarLista(); });
+        const et = document.createElement('label');
+        et.htmlFor = cb.id; et.textContent = (i + 1) + ' · ' + fmt(largo(m));
+        const x = document.createElement('button');
+        x.className = 'sec'; x.textContent = '×'; x.title = 'Borrar esta medida';
+        x.addEventListener('click', () => { medidas.splice(i, 1); sucio = true; resaltada = -1; actualizarBotonesMedicion(); });
+        fila.addEventListener('mouseenter', () => { resaltada = i; });
+        fila.addEventListener('mouseleave', () => { resaltada = -1; });
+        fila.append(cb, et, x);
+        caja.appendChild(fila);
+    });
+}
+function tomarPunto(px, py) {
+    let p = puntoBajoPantalla(px, py);
+    if (!p) { estado('No se encontró superficie en ese punto. Toca sobre el modelo.'); return; }
+    if (pendiente) p = restringir(pendiente, p);
+    if (!pendiente) {
+        pendiente = p;
+        estado('Primer punto puesto. Toca el segundo punto.');
+    } else {
+        const dist = Math.hypot(p[0] - pendiente[0], p[1] - pendiente[1], p[2] - pendiente[2]);
+        medidas.push({ a: pendiente, b: p, vis: true }); sucio = true;
+        pendiente = null;
+        previo = null;
+        estado('Medida ' + medidas.length + ': ' + fmt(dist) + '. Toca otro punto para seguir midiendo.');
+    }
+    actualizarBotonesMedicion();
+}
+$('btnMedir').addEventListener('click', () => {
+    midiendo = !midiendo;
+    if (midiendo && !hayRejilla) { midiendo = false; estado('Este archivo no permite medir (no se pudo leer su geometría).'); }
+    else estado(midiendo ? 'Medir: toca dos puntos del modelo. Arrastra para mover la vista.' : 'Medición desactivada.');
+    actualizarBotonesMedicion();
+});
+$('btnDeshacer').addEventListener('click', () => { if (pendiente) { pendiente = null; previo = null; } else { medidas.pop(); sucio = true; } actualizarBotonesMedicion(); });
+$('btnBorrar').addEventListener('click', () => { medidas.length = 0; sucio = true; pendiente = null; previo = null; actualizarBotonesMedicion(); });
+function fijarEje(i) {
+    ejeFijo = ejeFijo === i ? -1 : i;
+    estado(ejeFijo < 0 ? 'Eje libre.' : 'Eje ' + EJES[i][3] + ' fijado: la medida sigue solo ese eje. Vuelve a tocarlo para soltarlo.');
+    actualizarBotonesMedicion();
+}
+$('btnEjeX').addEventListener('click', () => fijarEje(0));
+$('btnEjeY').addEventListener('click', () => fijarEje(2));
+$('btnEjeZ').addEventListener('click', () => fijarEje(1));
+$('btnRecto').addEventListener('click', () => { rectoFijo = !rectoFijo; estado(rectoFijo ? 'Recto activado: la medida se alinea al eje más cercano.' : 'Recto desactivado.'); actualizarBotonesMedicion(); });
+window.addEventListener('keydown', (e) => {
+    if (escribiendo(e)) return;
+    if (e.key === 'Shift') shiftOn = true;
+    else if (midiendo && e.key.toLowerCase() in EJE_DE_TECLA) fijarEje(EJE_DE_TECLA[e.key.toLowerCase()]);
+    else if (e.key === 'Escape' && pendiente) { pendiente = null; previo = null; actualizarBotonesMedicion(); }
+});
+window.addEventListener('keyup', (e) => { if (e.key === 'Shift') shiftOn = false; });
+window.addEventListener('blur', () => { shiftOn = false; });
+// El segundo punto provisional sigue al cursor (solo con mouse)
+canvas.addEventListener('pointermove', (e) => {
+    if (!midiendo || !pendiente || e.buttons) return;
+    const p = puntoBajoPantalla(e.clientX, e.clientY);
+    previo = p ? restringir(pendiente, p) : null;
+});
+
+// Un toque corto (sin arrastre) con la medición activa pone un punto
+let toque = null;
+canvas.addEventListener('pointerdown', (e) => { toque = punteros.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+canvas.addEventListener('pointerup', (e) => {
+    const corto = toque && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) < 6 && performance.now() - toque.t < 600;
+    if (corto) {
+        const pin = !colocando && !midiendo ? pinBajo(e.clientX, e.clientY) : null;
+        if (colocando) colocarElemento(e.clientX, e.clientY);
+        else if (pin) abrirFicha(pin.id);
+        else if (midiendo) tomarPunto(e.clientX, e.clientY);
+        else golpearPelota(e.clientX, e.clientY);
+    }
+    toque = null;
+});
+
+/* ---------- Elementos: notas, etiquetas, imágenes y objetos 3D anclados a puntos del espacio ---------- */
+const NOTAS_URL = params.get('notas') || 'anotaciones.json';   // archivo que se publica junto al visor
+const EDITAR = params.get('editar') !== '0';                    // ?editar=0 deja solo la lectura
+const elementos = [];     // { id, tipo, pos:[x,y,z] en metros del modelo, titulo, texto, etiqueta, color, img, archivo, escala, giro, ent }
+let colocando = null;     // { tipo, extra, url, archivo } o { mover: id } mientras se espera el toque que fija el punto
+let abierto = null;       // id del elemento con la ficha abierta
+let sucio = false;        // hay cambios sin guardar en el archivo
+let sigId = 1;
+const filtroTipo = { nota: true, imagen: true, objeto: true };
+let filtroEtiqueta = '';
+const COLORES = ['#f2cc60', '#58a6ff', '#3fb950', '#f85149', '#bc8cff', '#ffffff'];
+const ICONO = { nota: '✎', imagen: '▣', objeto: '◆' };
+const NOMBRE_TIPO = { nota: 'Nota', imagen: 'Imagen', objeto: 'Objeto 3D' };
+const COLOR_TIPO = { nota: COLORES[0], imagen: COLORES[1], objeto: COLORES[2] };
+const pines = [];         // pines dibujados en el último cuadro, para saber cuál se tocó
+let textoBusca = '';
+const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const visible = (it) => filtroTipo[it.tipo] && (!filtroEtiqueta || it.etiqueta === filtroEtiqueta) && (!textoBusca || norm(it.titulo + ' ' + it.texto + ' ' + it.etiqueta).includes(textoBusca));
+const el = (tag, props = {}, ...hijos) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...hijos); return e; };
+const porId = (id) => elementos.find((e) => e.id === id);
+// Botón de dos toques para borrar: el primero pide confirmar
+function dobleToque(btn, textoInicial, accion) {
+    let espera = null;
+    btn.textContent = textoInicial;
+    btn.addEventListener('click', () => {
+        if (espera) { clearTimeout(espera); espera = null; accion(); return; }
+        btn.textContent = '¿Seguro?';
+        espera = setTimeout(() => { espera = null; btn.textContent = textoInicial; }, 2500);
+    });
+}
+
+function aplicarObjeto(it) {
+    if (!it.ent) return;
+    it.ent.setLocalPosition(it.pos[0], it.pos[1], it.pos[2]);
+    it.ent.setLocalEulerAngles(0, it.giro || 0, 0);
+    const s = it.escala || 1;
+    it.ent.setLocalScale(s, s, s);
+    it.ent.enabled = visible(it);
+}
+function cargarObjeto(it, url, nombre) {
+    const a = new pc.Asset('obj_' + it.id, 'container', { url, filename: nombre });
+    a.on('error', (err) => estado('No se pudo cargar el objeto "' + nombre + '". Debe estar junto a esta página. Detalle: ' + err));
+    a.ready(() => {
+        if (!porId(it.id)) return;
+        it.ent = new pc.Entity('objeto' + it.id);
+        it.ent.addChild(a.resource.instantiateRenderEntity());
+        mundo.addChild(it.ent);
+        aplicarObjeto(it);
+    });
+    app.assets.add(a);
+    app.assets.load(a);
+}
+function nuevoElemento(tipo, pos, extra = {}) {
+    const n = elementos.filter((e) => e.tipo === tipo).length + 1;
+    const it = { id: sigId++, tipo, pos, titulo: NOMBRE_TIPO[tipo] + ' ' + n, texto: '', etiqueta: '', color: COLOR_TIPO[tipo], escala: 1, giro: 0, ...extra };
+    elementos.push(it);
+    sucio = true;
+    return it;
+}
+function borrarElemento(id) {
+    const i = elementos.findIndex((e) => e.id === id);
+    if (i < 0) return;
+    if (elementos[i].ent) elementos[i].ent.destroy();
+    elementos.splice(i, 1);
+    if (abierto === id) cerrarFicha();
+    sucio = true;
+    refrescarElem();
+}
+function aplicarFiltros() { elementos.forEach(aplicarObjeto); refrescarElem(); }
+
+// Panel con la lista, los filtros y los botones de archivo
+function refrescarElem() {
+    $('btnElem').textContent = 'Elementos' + (elementos.length ? ' (' + elementos.length + ')' : '');
+    const tags = [...new Set(elementos.map((e) => e.etiqueta).filter(Boolean))].sort();
+    const sel = $('elemEtiqueta');
+    sel.textContent = '';
+    sel.append(el('option', { value: '', textContent: 'Todas las etiquetas' }), ...tags.map((t) => el('option', { value: t, textContent: '#' + t })));
+    if (!tags.includes(filtroEtiqueta)) filtroEtiqueta = '';
+    sel.value = filtroEtiqueta;
+    const L = $('elemLista');
+    L.textContent = '';
+    elementos.filter(visible).forEach((it) => {
+        const fila = el('div', { className: 'fila' + (it.id === abierto ? ' sel' : '') });
+        const ic = el('span', { className: 'ic', textContent: ICONO[it.tipo] });
+        ic.style.background = it.color;
+        const tx = el('span', { className: 'tx', title: 'Abrir' }, it.titulo || NOMBRE_TIPO[it.tipo]);
+        if (it.etiqueta) tx.append(el('span', { className: 'tag', textContent: '  #' + it.etiqueta }));
+        tx.addEventListener('click', () => abrirFicha(it.id));
+        const ir = el('button', { className: 'sec', textContent: 'Ir', title: 'Ir hasta este elemento' });
+        ir.addEventListener('click', () => irA(it.id));
+        fila.append(ic, tx, ir);
+        if (EDITAR) { const x = el('button', { className: 'sec' }); dobleToque(x, '×', () => borrarElemento(it.id)); x.title = 'Borrar'; fila.append(x); }
+        L.appendChild(fila);
+    });
+    if (!L.children.length) L.append(el('div', { className: 'tag', style: 'color:#8b949e;padding:6px 0', textContent: elementos.length ? 'Ningún elemento con esta búsqueda o estos filtros.' : 'Todavía no hay elementos. Usa + Nota, + Imagen o + Objeto 3D para empezar.' }));
+}
+function cerrarFicha() { abierto = null; $('ficha').style.display = 'none'; refrescarElem(); }
+
+// Ficha de un elemento. Dos modalidades: visualización (por defecto, al tocar un pin) y edición (botón "Editar"; ?editar=0 la quita)
+function abrirFicha(id, editando = false) {
+    const it = porId(id);
+    if (!it) { cerrarFicha(); return; }
+    if (!EDITAR) editando = false;
+    abierto = id;
+    if (innerWidth < 760) { $('elem').style.display = 'none'; $('btnElem').classList.remove('on'); }   // en pantallas angostas la ficha ocupa el lugar de la lista
+    const f = $('ficha');
+    f.textContent = '';
+    f.style.display = 'block';
+    f.classList.toggle('edit', editando);
+    const cerrar = el('button', { className: 'sec', textContent: '×', title: 'Cerrar' });
+    cerrar.addEventListener('click', cerrarFicha);
+    f.append(el('div', { className: 'cab' }, el('b', { textContent: ICONO[it.tipo] + ' ' + NOMBRE_TIPO[it.tipo] + (editando ? ' · editando' : '') }), cerrar));
+    const foto = it.tipo === 'imagen' && it.img ? el('img', { className: 'foto', src: it.img, alt: it.titulo }) : null;
+    if (!editando) {
+        f.append(el('div', { className: 'nombre', textContent: it.titulo }));
+        if (it.etiqueta) { const c = el('div', {}, el('span', { className: 'chipt', textContent: '#' + it.etiqueta })); c.firstChild.style.background = it.color; f.append(c); }
+        if (it.texto) f.append(el('p', { textContent: it.texto }));
+        if (foto) f.append(foto);
+        if (it.tipo === 'objeto') f.append(el('p', { style: 'color:#8b949e', textContent: 'Objeto 3D: ' + (it.archivo || '') }));
+        if (EDITAR) {
+            const ed = el('button', { className: 'pri', textContent: 'Editar' });
+            ed.addEventListener('click', () => abrirFicha(id, true));
+            f.append(el('div', { className: 'fila2 acciones' }, ed));
+        }
+        refrescarElem();
+        return;
+    }
+    const titulo = el('input', { type: 'text', value: it.titulo, placeholder: 'Título' });
+    titulo.addEventListener('input', () => { it.titulo = titulo.value; sucio = true; refrescarElem(); });
+    const etiqueta = el('input', { type: 'text', value: it.etiqueta, placeholder: 'Etiqueta (sin #)' });
+    etiqueta.addEventListener('change', () => { it.etiqueta = etiqueta.value.trim().replace(/^#/, ''); sucio = true; refrescarElem(); });
+    const texto = el('textarea', { rows: 4, value: it.texto, placeholder: 'Nota' });
+    texto.addEventListener('input', () => { it.texto = texto.value; sucio = true; });
+    f.append(el('label', { className: 'campo' }, 'Título', titulo), el('label', { className: 'campo' }, 'Etiqueta', etiqueta), el('label', { className: 'campo' }, 'Texto', texto));
+    const cols = el('div', { className: 'campo', style: 'margin:8px 0' });
+    COLORES.forEach((c) => {
+        const b = el('span', { className: 'col' + (c === it.color ? ' on' : ''), title: c });
+        b.style.background = c;
+        b.addEventListener('click', () => { it.color = c; sucio = true; abrirFicha(id, true); });
+        cols.append(b);
+    });
+    f.append(cols);
+    if (foto) f.append(foto);
+    if (it.tipo === 'objeto') {
+        f.append(el('div', { style: 'color:#8b949e', textContent: 'Archivo: ' + (it.archivo || '') + ' (debe estar junto al visor al publicar)' }));
+        const esc = el('input', { type: 'range', min: 0.05, max: 5, step: 0.05, value: it.escala });
+        esc.addEventListener('input', () => { it.escala = parseFloat(esc.value); sucio = true; aplicarObjeto(it); eEsc.textContent = it.escala.toFixed(2) + '×'; });
+        const eEsc = el('span', { textContent: it.escala.toFixed(2) + '×' });
+        const gir = el('input', { type: 'range', min: 0, max: 360, step: 5, value: it.giro });
+        gir.addEventListener('input', () => { it.giro = parseFloat(gir.value); sucio = true; aplicarObjeto(it); eGir.textContent = it.giro + '°'; });
+        const eGir = el('span', { textContent: it.giro + '°' });
+        f.append(el('label', { className: 'campo' }, 'Tamaño ', eEsc, esc), el('label', { className: 'campo' }, 'Giro ', eGir, gir));
+    }
+    const listo = el('button', { className: 'pri', textContent: 'Listo' });
+    for (const campo of [titulo, etiqueta]) campo.addEventListener('keydown', (e) => { if (e.key === 'Enter') { etiqueta.blur(); abrirFicha(id, false); } });
+    listo.addEventListener('click', () => abrirFicha(id, false));
+    const mover = el('button', { className: 'sec', textContent: 'Mover' });
+    mover.addEventListener('click', () => { colocando = { mover: id }; estado('Toca el nuevo punto del modelo para "' + it.titulo + '". Esc cancela.'); });
+    const borrar = el('button', { className: 'sec peligro' });
+    dobleToque(borrar, 'Borrar', () => borrarElemento(id));
+    f.append(el('div', { className: 'fila2 acciones' }, listo, mover, borrar));
+    refrescarElem();
+}
+
+// Lleva la vista hasta el elemento y lo mira de frente
+function irA(id) {
+    const it = porId(id);
+    if (!it) return;
+    const p = it.pos;
+    if (DENTRO) {
+        let dx = posDentro.x / ESCALA - p[0], dz = posDentro.z / ESCALA - p[2];
+        const L = Math.hypot(dx, dz) || 1;
+        dx /= L; dz /= L;
+        const y = posDentro.y / ESCALA;
+        for (const d of [1.5, 1, 0.6]) {
+            const x = p[0] + dx * d, z = p[2] + dz * d;
+            if (hayColision && chocaCuerpo(x, y, z)) continue;
+            posDentro.set(x * ESCALA, y * ESCALA, z * ESCALA);
+            break;
+        }
+        const fx = p[0] - posDentro.x / ESCALA, fz = p[2] - posDentro.z / ESCALA;
+        orbita.yaw = Math.atan2(fx, -fz) * pc.math.RAD_TO_DEG;
+        orbita.pitch = Math.max(-60, Math.min(60, Math.atan2(p[1] - y, Math.hypot(fx, fz)) * pc.math.RAD_TO_DEG));   // mira el elemento, no el horizonte
+    } else {
+        orbita.destino.set(p[0] * ESCALA, p[1] * ESCALA, p[2] * ESCALA);
+        orbita.dist = Math.min(orbita.dist, 3 * ESCALA);
+    }
+    abrirFicha(id);
+}
+
+// Un toque con el modo "colocar" activo fija el punto
+function colocarElemento(px, py) {
+    const p = puntoBajoPantalla(px, py);
+    if (!p) { estado('No se encontró superficie en ese punto. Toca sobre el modelo.'); return; }
+    const c = colocando;
+    colocando = null;
+    if (c.mover != null) {
+        const it = porId(c.mover);
+        if (it) { it.pos = p; aplicarObjeto(it); sucio = true; abrirFicha(it.id, true); estado('Elemento movido.'); }
+        return;
+    }
+    const it = nuevoElemento(c.tipo, p, c.extra || {});
+    if (c.tipo === 'objeto') cargarObjeto(it, c.url, c.archivo);
+    abrirFicha(it.id, true);
+    estado(NOMBRE_TIPO[c.tipo] + ' colocada. Edita la ficha y luego "Guardar anotaciones".');
+}
+let pinSobre = null;      // id del pin bajo el puntero (solo mouse): muestra una vista previa
+canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || e.buttons || colocando || midiendo) { if (pinSobre !== null) { pinSobre = null; canvas.style.cursor = ''; } return; }
+    const q = pinBajo(e.clientX, e.clientY);
+    pinSobre = q ? q.id : null;
+    canvas.style.cursor = q ? 'pointer' : '';
+});
+canvas.addEventListener('pointerleave', () => { pinSobre = null; canvas.style.cursor = ''; });
+function pinBajo(px, py) {
+    const r = canvas.getBoundingClientRect();
+    let mejor = null, md = Infinity;
+    for (const q of pines) {
+        const d = Math.hypot(q.x - (px - r.left), q.y - (py - r.top));
+        if (d < q.r + 8 && d < md) { md = d; mejor = q; }
+    }
+    return mejor;
+}
+
+// Imagen elegida desde el equipo: se reduce a 1280 px y se guarda dentro del archivo de anotaciones
+function leerImagen(archivo) {
+    return new Promise((ok, mal) => {
+        const u = URL.createObjectURL(archivo);
+        const im = new Image();
+        im.onload = () => {
+            const k = Math.min(1, 1280 / Math.max(im.width, im.height));
+            const c = document.createElement('canvas');
+            c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(u);
+            ok(c.toDataURL('image/jpeg', 0.82));
+        };
+        im.onerror = () => { URL.revokeObjectURL(u); mal(new Error('imagen no legible')); };
+        im.src = u;
+    });
+}
+function pedirArchivo(aceptar, alElegir) {
+    const i = el('input', { type: 'file', accept: aceptar });
+    i.addEventListener('change', () => { if (i.files[0]) alElegir(i.files[0]); });
+    i.click();
+}
+function exigirRejilla() {
+    if (hayRejilla) return true;
+    estado('Este archivo no permite colocar elementos (no se pudo leer su geometría).');
+    return false;
+}
+$('btnAddNota').addEventListener('click', () => { if (!exigirRejilla()) return; colocando = { tipo: 'nota' }; estado('Toca el punto del modelo donde va la nota. Esc cancela.'); });
+$('btnAddImg').addEventListener('click', () => {
+    if (!exigirRejilla()) return;
+    pedirArchivo('image/*', async (a) => {
+        try { colocando = { tipo: 'imagen', extra: { img: await leerImagen(a), titulo: a.name.replace(/\.[^.]+$/, '') } }; estado('Toca el punto del modelo donde va la imagen. Esc cancela.'); }
+        catch (e) { estado('No se pudo leer la imagen.'); }
+    });
+});
+$('btnAddObj').addEventListener('click', () => {
+    if (!exigirRejilla()) return;
+    pedirArchivo('.glb,.gltf', (a) => {
+        colocando = { tipo: 'objeto', url: URL.createObjectURL(a), archivo: a.name, extra: { archivo: a.name, titulo: a.name.replace(/\.[^.]+$/, '') } };
+        estado('Toca el punto del modelo donde va el objeto. Al publicar, sube "' + a.name + '" junto al visor. Esc cancela.');
+    });
+});
+window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (tour) terminarTour();
+    else if (colocando) { colocando = null; estado('Cancelado.'); }
+    else if (abierto !== null) cerrarFicha();
+});
+
+// Archivo de anotaciones
+function armarDatos() {
+    return { version: 1, fuente: modoAplicado || undefined, medidas: medidas.length ? medidas.map((m) => ({ a: m.a.map((v) => +v.toFixed(4)), b: m.b.map((v) => +v.toFixed(4)), vis: !!m.vis })) : undefined, recorrido: vistas.length ? vistas.map((v) => ({ titulo: v.titulo, texto: v.texto, dentro: v.dentro, pos: v.pos.map((x) => +x.toFixed(3)), yaw: +v.yaw.toFixed(1), pitch: +v.pitch.toFixed(1), dist: v.dist != null ? +v.dist.toFixed(3) : undefined })) : undefined, elementos: elementos.map((e) => ({ tipo: e.tipo, pos: e.pos.map((v) => +v.toFixed(3)), titulo: e.titulo, texto: e.texto, etiqueta: e.etiqueta, color: e.color, img: e.img, archivo: e.archivo, escala: e.tipo === 'objeto' ? e.escala : undefined, giro: e.tipo === 'objeto' ? e.giro : undefined })) };
+}
+function guardarJson() {
+    const datos = armarDatos();
+    const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(datos, null, 1)], { type: 'application/json' })), download: 'anotaciones.json' });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    sucio = false;
+    estado('Archivo "anotaciones.json" descargado. Para publicarlo, súbelo al repositorio junto al visor (y los .glb de los objetos).');
+}
+function cargarJson(texto) {
+    const d = JSON.parse(texto);
+    const lista = Array.isArray(d) ? d : d.elementos;
+    if (!Array.isArray(lista)) throw new Error('formato');
+    vistas.length = 0; vistaSel = -1;
+    if (Array.isArray(d.recorrido)) for (const r of d.recorrido) if (Array.isArray(r.pos) && r.pos.length >= 3) vistas.push({ titulo: String(r.titulo || ''), texto: String(r.texto || ''), dentro: !!r.dentro, pos: r.pos.slice(0, 3).map(Number), yaw: Number(r.yaw) || 0, pitch: Number(r.pitch) || 0, dist: r.dist != null ? Number(r.dist) : undefined });
+    if (Array.isArray(d.medidas)) {
+        medidas.length = 0; pendiente = null; previo = null;
+        for (const m of d.medidas) if (Array.isArray(m.a) && Array.isArray(m.b) && m.a.length >= 3 && m.b.length >= 3) medidas.push({ a: m.a.slice(0, 3).map(Number), b: m.b.slice(0, 3).map(Number), vis: m.vis !== false });
+        actualizarBotonesMedicion(); refrescarLista();
+    }
+    refrescarVistas();
+    elementos.slice().forEach((e) => { if (e.ent) e.ent.destroy(); });
+    elementos.length = 0;
+    cerrarFicha();
+    for (const r of lista) {
+        if (!['nota', 'imagen', 'objeto'].includes(r.tipo) || !Array.isArray(r.pos) || r.pos.length < 3) continue;
+        const it = { id: sigId++, tipo: r.tipo, pos: r.pos.slice(0, 3).map(Number), titulo: String(r.titulo || ''), texto: String(r.texto || ''), etiqueta: String(r.etiqueta || ''), color: COLORES.includes(r.color) ? r.color : COLOR_TIPO[r.tipo], img: r.img, archivo: r.archivo, escala: Number(r.escala) || 1, giro: Number(r.giro) || 0 };
+        elementos.push(it);
+        if (it.tipo === 'objeto' && it.archivo) cargarObjeto(it, it.archivo, it.archivo);
+    }
+    sucio = false;
+    refrescarElem();
+    return elementos.length;
+}
+$('btnGuardarJson').addEventListener('click', guardarJson);
+$('btnCargarJson').addEventListener('click', () => pedirArchivo('.json,application/json', async (a) => {
+    try { const n = cargarJson(await a.text()); estado(n + ' elementos cargados desde ' + a.name + '.'); }
+    catch (e) { estado('Ese archivo no es un archivo de anotaciones válido.'); }
+}));
+// Borrador automático en este navegador: si se cierra o se recarga la página, lo editado se recupera. Solo con edición activa.
+const CLAVE_BORRADOR = 'visorXR_borrador|' + location.pathname + '|' + NOTAS_URL;
+let borradorGuardado = false, avisoBorrador = false;
+function guardarBorrador() {
+    if (!EDITAR || !sucio) return;
+    try { localStorage.setItem(CLAVE_BORRADOR, JSON.stringify(armarDatos())); borradorGuardado = true; }
+    catch (e) { if (!avisoBorrador) { avisoBorrador = true; estado('No se pudo guardar el borrador automático (poco espacio en el navegador, por las imágenes). Usa "Guardar anotaciones" para no perder el trabajo.'); } }
+}
+setInterval(guardarBorrador, 2000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') guardarBorrador(); });
+function leerBorrador() { try { return EDITAR ? localStorage.getItem(CLAVE_BORRADOR) : null; } catch (e) { return null; } }
+function arrancarRecorrido() {
+    if (params.get('recorrido') !== '1' || !vistas.length) return;
+    const espera = setInterval(() => { if (cargado) { clearInterval(espera); iniciarTour(0); } }, 300);
+}
+// Se ejecuta cuando el script terminó de definir todo (si no, las funciones de más abajo aún no existen)
+setTimeout(() => {
+const borrador = leerBorrador();
+let recuperado = false;
+if (borrador) {
+    try { const n = cargarJson(borrador); recuperado = true; borradorGuardado = true; sucio = true; refrescarElem(); const aviso = () => { sucio = true; refrescarElem(); estado('Recuperé tu borrador (' + n + ' elementos y ' + vistas.length + ' vistas) de este navegador. Para publicarlo usa "Guardar anotaciones"; para volver al archivo publicado, "Descartar borrador".'); }; const w = setInterval(() => { if (cargado) { clearInterval(w); setTimeout(aviso, 400); } }, 300); arrancarRecorrido(); }
+    catch (e) { recuperado = false; console.warn('Borrador no recuperable:', e); }
+}
+if (!recuperado) fetch(NOTAS_URL).then((r) => (r.ok ? r.text() : null)).then((t) => { if (t) { const n = cargarJson(t); if (n) estado(n + ' elementos cargados de ' + NOTAS_URL + '.'); arrancarRecorrido(); } }).catch(() => {});
+}, 0);
+$('btnDescartar').addEventListener('click', () => {
+    try { localStorage.removeItem(CLAVE_BORRADOR); } catch (e) { /* sin acceso al almacenamiento */ }
+    sucio = false;
+    location.reload();
+});
+window.addEventListener('beforeunload', (e) => { guardarBorrador(); if (sucio && avisoBorrador) { e.preventDefault(); e.returnValue = ''; } });   // solo avisa si el borrador no se pudo guardar
+
+// Panel: abrir y cerrar, filtros por tipo y por etiqueta
+{
+    const caja = $('elemTipos');
+    [['nota', 'Notas'], ['imagen', 'Imágenes'], ['objeto', 'Objetos 3D']].forEach(([t, n]) => {
+        const cb = el('input', { type: 'checkbox', checked: true });
+        cb.addEventListener('change', () => { filtroTipo[t] = cb.checked; aplicarFiltros(); });
+        caja.append(el('label', { className: 'chip' }, cb, n));
+    });
+    $('elemBuscar').addEventListener('input', () => { textoBusca = norm($('elemBuscar').value.trim()); aplicarFiltros(); });
+    $('elemEtiqueta').addEventListener('change', () => { filtroEtiqueta = $('elemEtiqueta').value; aplicarFiltros(); });
+    if (!EDITAR) { $('elemAgregar').style.display = 'none'; $('btnGuardarJson').style.display = 'none'; $('btnCargarJson').style.display = 'none'; $('btnDescartar').style.display = 'none'; }
+    $('btnElem').addEventListener('click', () => {
+        const abrir = $('elem').style.display !== 'block';
+        $('elem').style.display = abrir ? 'block' : 'none';
+        if (abrir) { $('ajustes').style.display = 'none'; $('btnAjustes').classList.remove('on'); $('recorrido').style.display = 'none'; $('btnRecorrido').classList.remove('on'); }
+        $('btnElem').classList.toggle('on', abrir);
+        refrescarElem();
+    });
+    refrescarElem();
+}
+
+// Pines sobre el 3D (también salen en la captura de pantalla)
+function dibujarElementos() {
+    $('btnGuardarJson').classList.toggle('pri', sucio);   // el botón se destaca mientras haya cambios sin guardar
+    pines.length = 0;
+    if (!elementos.length) return;
+    const camPos = cam.getPosition(), adelante = cam.forward;
+    ctx.textBaseline = 'middle';
+    for (const it of elementos) {
+        if (!visible(it)) continue;
+        const w = aMundo(it.pos);
+        if (w.clone().sub(camPos).dot(adelante) < 0.1) continue;
+        const s = cam.camera.worldToScreen(w);
+        if (s.x < -40 || s.y < -40 || s.x > canvas.clientWidth + 40 || s.y > canvas.clientHeight + 40) continue;
+        const sel = it.id === abierto, r = sel ? 14 : (it.id === pinSobre ? 13 : 11);
+        ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = it.color; ctx.fill();
+        ctx.lineWidth = sel ? 3 : 2; ctx.strokeStyle = sel ? '#ffffff' : '#0d1117'; ctx.stroke();
+        ctx.font = '700 13px system-ui, Segoe UI, Roboto, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#0d1117';
+        ctx.fillText(ICONO[it.tipo], s.x, s.y + 1);
+        const txt = (it.titulo || '').slice(0, 24) + (it.etiqueta ? '  #' + it.etiqueta : '');
+        if (txt.trim()) {
+            ctx.font = '600 13px system-ui, Segoe UI, Roboto, sans-serif';
+            const wd = ctx.measureText(txt).width + 12;
+            ctx.fillStyle = 'rgba(13,17,23,.88)'; ctx.fillRect(s.x + r + 4, s.y - 11, wd, 22);
+            ctx.fillStyle = it.color; ctx.textAlign = 'left'; ctx.fillText(txt, s.x + r + 10, s.y);
+        }
+        pines.push({ id: it.id, x: s.x, y: s.y, r });
+    }
+    const sobre = pinSobre !== null ? porId(pinSobre) : null;
+    const q = sobre ? pines.find((p) => p.id === sobre.id) : null;
+    if (q) vistaPrevia(sobre, q);
+}
+// Vista previa al pasar el mouse: título, etiqueta, primeras líneas del texto y miniatura de la imagen
+function vistaPrevia(it, q) {
+    const ancho = 260, pad = 10, linea = 17;
+    ctx.font = '400 13px system-ui, Segoe UI, Roboto, sans-serif';
+    const lineas = [];
+    for (const parrafo of (it.texto || '').split('\n')) {
+        let actual = '';
+        for (const palabra of parrafo.split(' ')) {
+            const prueba = actual ? actual + ' ' + palabra : palabra;
+            if (ctx.measureText(prueba).width > ancho - pad * 2 && actual) { lineas.push(actual); actual = palabra; } else actual = prueba;
+        }
+        lineas.push(actual);
+        if (lineas.length >= 5) break;
+    }
+    const tl = lineas.slice(0, 5);
+    if (lineas.length > 5) tl[4] = tl[4].replace(/\s*\S*$/, '') + '…';
+    let foto = null;
+    if (it.tipo === 'imagen' && it.img) {
+        if (!it._im) { it._im = new Image(); it._im.src = it.img; }
+        if (it._im.complete && it._im.naturalWidth) foto = it._im;
+    }
+    const fh = foto ? Math.min(120, (ancho - pad * 2) * foto.naturalHeight / foto.naturalWidth) : 0;
+    const fw = foto ? fh * foto.naturalWidth / foto.naturalHeight : 0;
+    const alto = pad * 2 + 20 + (it.etiqueta ? linea : 0) + tl.length * linea + (foto ? fh + 6 : 0) + 16;
+    let x = q.x + q.r + 10, y = q.y - alto / 2;
+    if (x + ancho > canvas.clientWidth - 6) x = q.x - q.r - 10 - ancho;
+    y = Math.max(6, Math.min(y, canvas.clientHeight - alto - 6));
+    ctx.fillStyle = 'rgba(13,17,23,.96)'; ctx.strokeStyle = it.color; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x, y, ancho, alto, 10); ctx.fill(); ctx.stroke();
+    let cy = y + pad + 9;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = '700 14px system-ui, Segoe UI, Roboto, sans-serif'; ctx.fillStyle = '#ffffff';
+    ctx.fillText((it.titulo || NOMBRE_TIPO[it.tipo]).slice(0, 32), x + pad, cy);
+    cy += 20;
+    if (it.etiqueta) { ctx.font = '600 13px system-ui, Segoe UI, Roboto, sans-serif'; ctx.fillStyle = it.color; ctx.fillText('#' + it.etiqueta, x + pad, cy - 4); cy += linea - 4; }
+    ctx.font = '400 13px system-ui, Segoe UI, Roboto, sans-serif'; ctx.fillStyle = '#c9d1d9';
+    tl.forEach((l) => { ctx.fillText(l, x + pad, cy); cy += linea; });
+    if (foto) { ctx.drawImage(foto, x + pad, cy - 6, fw, fh); cy += fh + 6; }
+    ctx.font = '400 12px system-ui, Segoe UI, Roboto, sans-serif'; ctx.fillStyle = '#8b949e';
+    ctx.fillText('Clic para abrir', x + pad, y + alto - 12);
+}
+
+/* ---------- Recorrido guiado: vistas de cámara con título y texto, que se reproducen en orden ---------- */
+const vistas = [];       // { titulo, texto, dentro, pos:[x,y,z] en metros del modelo, yaw, pitch, dist? }
+let vistaSel = -1;       // vista que se está editando
+let tour = null;         // { i } mientras se reproduce
+let anim = null;         // transición de cámara en curso
+let velTour = 1;         // multiplicador de la duración: lenta 1.7, normal 1, rápida 0.55
+const sinMovimiento = window.matchMedia('(prefers-reduced-motion: reduce)');
+function camaraActual() {
+    return DENTRO
+        ? { dentro: true, pos: [posDentro.x / ESCALA, posDentro.y / ESCALA, posDentro.z / ESCALA], yaw: orbita.yaw, pitch: orbita.pitch }
+        : { dentro: false, pos: [orbita.destino.x / ESCALA, orbita.destino.y / ESCALA, orbita.destino.z / ESCALA], yaw: orbita.yaw, pitch: orbita.pitch, dist: orbita.dist / ESCALA };
+}
+function aplicarCamara(c) {
+    if (DENTRO) posDentro.set(c.pos[0], c.pos[1], c.pos[2]);
+    else { orbita.destino.set(c.pos[0], c.pos[1], c.pos[2]); if (c.dist != null) orbita.dist = c.dist; }
+    orbita.yaw = c.yaw; orbita.pitch = c.pitch;
+}
+// Camino libre de paredes entre dos puntos (metros del modelo): línea recta si no choca; si choca, busca por la cuadrícula (A*) y la simplifica
+class MonticuloMin {
+    constructor() { this.a = []; }
+    get size() { return this.a.length; }
+    push(n, p) {
+        const a = this.a; a.push([p, n]);
+        let i = a.length - 1;
+        while (i > 0) { const j = (i - 1) >> 1; if (a[j][0] <= a[i][0]) break; [a[i], a[j]] = [a[j], a[i]]; i = j; }
+    }
+    pop() {
+        const a = this.a, tope = a[0], ultimo = a.pop();
+        if (a.length) {
+            a[0] = ultimo;
+            let i = 0;
+            for (;;) {
+                const l = 2 * i + 1, r = l + 1;
+                let m = i;
+                if (l < a.length && a[l][0] < a[m][0]) m = l;
+                if (r < a.length && a[r][0] < a[m][0]) m = r;
+                if (m === i) break;
+                [a[i], a[m]] = [a[m], a[i]]; i = m;
+            }
+        }
+        return tope[1];
+    }
+}
+function caminoLibre(x0, z0, x1, z1, y) {
+    const lineaLibre = (ax, az, bx, bz) => {
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.03));   // paso fino: una pared de un vóxel no se cuela entre muestras
+        for (let i = 1; i < n; i++) { const t = i / n; if (chocaCuerpo(ax + (bx - ax) * t, y, az + (bz - az) * t)) return false; }
+        return true;
+    };
+    if (lineaLibre(x0, z0, x1, z1)) return [[x0, z0], [x1, z1]];
+    const C = 0.15;
+    const minX = Math.min(topes.min[0], x0, x1) - 0.6, minZ = Math.min(topes.min[2], z0, z1) - 0.6;
+    const W = Math.ceil((Math.max(topes.max[0], x0, x1) + 0.6 - minX) / C) + 1, H = Math.ceil((Math.max(topes.max[2], z0, z1) + 0.6 - minZ) / C) + 1;
+    if (W * H > 90000) return null;
+    const estado0 = new Int8Array(W * H);   // 0 sin probar, 1 libre, 2 bloqueado
+    const libre = (i, j) => {
+        if (i < 0 || j < 0 || i >= W || j >= H) return false;
+        const k = j * W + i;
+        if (!estado0[k]) estado0[k] = chocaCuerpo(minX + i * C, y, minZ + j * C) ? 2 : 1;
+        return estado0[k] === 1;
+    };
+    const si = Math.round((x0 - minX) / C), sj = Math.round((z0 - minZ) / C), gi = Math.round((x1 - minX) / C), gj = Math.round((z1 - minZ) / C);
+    estado0[sj * W + si] = 1; estado0[gj * W + gi] = 1;   // salida y llegada se dan por buenas
+    const g = new Float32Array(W * H).fill(Infinity), padre = new Int32Array(W * H).fill(-1), cerrado = new Uint8Array(W * H);
+    const h = (i, j) => Math.hypot(i - gi, j - gj);
+    const abierto = new MonticuloMin();
+    g[sj * W + si] = 0; abierto.push(sj * W + si, h(si, sj));
+    let hallado = false, vueltas = 0;
+    while (abierto.size && vueltas++ < 200000) {
+        const k = abierto.pop();
+        if (cerrado[k]) continue;
+        cerrado[k] = 1;
+        const i = k % W, j = (k - i) / W;
+        if (i === gi && j === gj) { hallado = true; break; }
+        for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+            if (!di && !dj) continue;
+            const ni = i + di, nj = j + dj;
+            if (!libre(ni, nj)) continue;
+            if (!lineaLibre(minX + i * C, minZ + j * C, minX + ni * C, minZ + nj * C)) continue;   // el tramo entero debe estar libre, no solo sus extremos
+            const nk = nj * W + ni, ng = g[k] + Math.hypot(di, dj);
+            if (ng < g[nk]) { g[nk] = ng; padre[nk] = k; abierto.push(nk, ng + h(ni, nj)); }
+        }
+    }
+    if (!hallado) return null;
+    const pts = [];
+    for (let k = gj * W + gi; k !== -1; k = padre[k]) { const i = k % W, j = (k - i) / W; pts.push([minX + i * C, minZ + j * C]); }
+    pts.reverse();
+    pts[0] = [x0, z0]; pts[pts.length - 1] = [x1, z1];
+    const salida = [pts[0]];   // simplifica: desde cada punto salta al más lejano que se ve en línea recta
+    let a = 0;
+    while (a < pts.length - 1) {
+        let b = pts.length - 1;
+        while (b > a + 1 && !lineaLibre(pts[a][0], pts[a][1], pts[b][0], pts[b][1])) b--;
+        salida.push(pts[b]); a = b;
+    }
+    return salida;
+}
+function medirCamino(pts) {
+    const acum = [0];
+    for (let i = 1; i < pts.length; i++) acum.push(acum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return { pts, acum, total: acum[acum.length - 1] };
+}
+function puntoEnCamino(c, k) {
+    const s = k * c.total;
+    let i = 1;
+    while (i < c.acum.length - 1 && c.acum[i] < s) i++;
+    const t = c.acum[i] === c.acum[i - 1] ? 1 : (s - c.acum[i - 1]) / (c.acum[i] - c.acum[i - 1]);
+    return [c.pts[i - 1][0] + (c.pts[i][0] - c.pts[i - 1][0]) * t, c.pts[i - 1][1] + (c.pts[i][1] - c.pts[i - 1][1]) * t];
+}
+
+function irAVista(v, factor = 1) {
+    if (v.dentro !== DENTRO) { estado('Esta vista se guardó con la cámara ' + (v.dentro ? 'desde adentro' : 'exterior') + '. Abre el visor con ?dentro=' + (v.dentro ? '1' : '0') + ' para verla.'); return; }
+    const hasta = { pos: v.pos.map((x) => x * ESCALA), yaw: v.yaw, pitch: v.pitch, dist: v.dist != null ? v.dist * ESCALA : null };
+    if (sinMovimiento.matches) { aplicarCamara(hasta); anim = null; return; }
+    const d = camaraActual();
+    const desde = { pos: d.pos.map((x) => x * ESCALA), yaw: d.yaw, pitch: d.pitch, dist: orbita.dist };
+    hasta.yaw = desde.yaw + ((((hasta.yaw - desde.yaw) % 360) + 540) % 360 - 180);   // gira por el camino corto
+    // Desde adentro la cámara sigue un camino libre de paredes; si no lo hay, va en línea recta y se avisa
+    let camino = null;
+    if (DENTRO && hayColision) {
+        const yRef = (desde.pos[1] + hasta.pos[1]) / 2 / ESCALA;
+        const pts = caminoLibre(desde.pos[0] / ESCALA, desde.pos[2] / ESCALA, hasta.pos[0] / ESCALA, hasta.pos[2] / ESCALA, yRef);
+        if (pts) camino = medirCamino(pts); else estado('No encontré un camino libre hasta esa vista: la transición va en línea recta y puede cruzar paredes.');
+    }
+    const dPos = camino ? camino.total : Math.hypot(hasta.pos[0] - desde.pos[0], hasta.pos[1] - desde.pos[1], hasta.pos[2] - desde.pos[2]) / ESCALA;
+    const dZoom = hasta.dist != null ? Math.abs(hasta.dist - desde.dist) / ESCALA : 0;
+    const base = 2.5 + dPos * 0.9 + dZoom * 0.3 + Math.abs(hasta.yaw - desde.yaw) / 35 + Math.abs(hasta.pitch - desde.pitch) / 60;   // más lejos o más giro, más tiempo
+    anim = { t: 0, dur: Math.min(14, base) * velTour * factor, desde, hasta, camino };
+}
+function animarCamara(dt) {
+    if (!anim) return;
+    if (teclas.size) { anim = null; return; }   // si la persona se mueve, manda ella
+    anim.t += dt;
+    let k = Math.min(1, anim.t / anim.dur);
+    k = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    const l = (a, b) => a + (b - a) * k;
+    let pos = anim.desde.pos.map((v, i) => l(v, anim.hasta.pos[i]));
+    if (anim.camino) { const [px, pz] = puntoEnCamino(anim.camino, k); pos = [px * ESCALA, pos[1], pz * ESCALA]; }
+    aplicarCamara({ pos, yaw: l(anim.desde.yaw, anim.hasta.yaw), pitch: l(anim.desde.pitch, anim.hasta.pitch), dist: anim.hasta.dist != null ? l(anim.desde.dist, anim.hasta.dist) : null });
+    if (anim.t >= anim.dur) anim = null;
+}
+canvas.addEventListener('pointerdown', () => { anim = null; });
+
+function refrescarVistas(conEditor = true) {
+    $('btnRecorrido').textContent = 'Recorrido' + (vistas.length ? ' (' + vistas.length + ')' : '');
+    $('btnPlay').disabled = !vistas.length;
+    const L = $('vistaLista');
+    L.textContent = '';
+    vistas.forEach((v, i) => {
+        const fila = el('div', { className: 'fila' + (i === vistaSel ? ' sel' : '') });
+        const tx = el('span', { className: 'tx', textContent: v.titulo || 'Vista ' + (i + 1), title: 'Ir a esta vista' });
+        tx.addEventListener('click', () => { vistaSel = i; irAVista(v); refrescarVistas(); });
+        fila.append(el('span', { className: 'ic', textContent: String(i + 1) }), tx);
+        if (EDITAR) {
+            const mover = (d) => { const j = i + d; if (j < 0 || j >= vistas.length) return; [vistas[i], vistas[j]] = [vistas[j], vistas[i]]; vistaSel = j; sucio = true; refrescarVistas(); };
+            const sube = el('button', { className: 'sec', textContent: '↑', title: 'Subir', disabled: i === 0 });
+            const baja = el('button', { className: 'sec', textContent: '↓', title: 'Bajar', disabled: i === vistas.length - 1 });
+            sube.addEventListener('click', () => mover(-1)); baja.addEventListener('click', () => mover(1));
+            const x = el('button', { className: 'sec', title: 'Borrar' });
+            dobleToque(x, '×', () => { vistas.splice(i, 1); vistaSel = -1; sucio = true; refrescarVistas(); });
+            fila.append(sube, baja, x);
+        }
+        L.appendChild(fila);
+    });
+    if (!vistas.length) L.append(el('div', { className: 'vacio', textContent: EDITAR ? 'Todavía no hay vistas. Mira hacia lo que quieres mostrar y toca "+ Guardar vista actual".' : 'Este recorrido no tiene vistas.' }));
+    if (!conEditor) return;
+    const E = $('vistaEdit');
+    E.textContent = '';
+    const v = vistas[vistaSel];
+    if (!EDITAR || !v) return;
+    const titulo = el('input', { type: 'text', value: v.titulo, placeholder: 'Título de la vista' });
+    titulo.addEventListener('input', () => { v.titulo = titulo.value; sucio = true; refrescarVistas(false); });
+    const texto = el('textarea', { rows: 3, value: v.texto, placeholder: 'Qué hay que mirar aquí' });
+    texto.addEventListener('input', () => { v.texto = texto.value; sucio = true; });
+    const actualizar = el('button', { className: 'sec', textContent: 'Usar la cámara actual' });
+    actualizar.addEventListener('click', () => { Object.assign(v, camaraActual()); sucio = true; estado('Vista actualizada con la cámara actual.'); });
+    E.append(el('label', { className: 'campo' }, 'Título', titulo), el('label', { className: 'campo' }, 'Texto', texto), el('div', { className: 'fila2' }, actualizar));
+}
+$('btnVistaAdd').addEventListener('click', () => {
+    vistas.push({ titulo: 'Vista ' + (vistas.length + 1), texto: '', ...camaraActual() });
+    vistaSel = vistas.length - 1;
+    sucio = true;
+    refrescarVistas();
+    estado('Vista ' + vistas.length + ' guardada. Ponle título y texto en el panel.');
+});
+
+function mostrarPaso() {
+    const v = vistas[tour.i];
+    $('giraPaso').textContent = 'Vista ' + (tour.i + 1) + ' de ' + vistas.length;
+    $('giraNombre').textContent = v.titulo || 'Vista ' + (tour.i + 1);
+    $('giraTexto').textContent = v.texto || '';
+    $('giraTexto').style.display = v.texto ? 'block' : 'none';
+    $('giraPrev').disabled = tour.i === 0;
+    $('giraNext').textContent = tour.i === vistas.length - 1 ? 'Terminar' : 'Siguiente';
+    irAVista(v);
+}
+function iniciarTour(i = 0) {
+    if (!vistas.length) return;
+    tour = { i };
+    cerrarFicha();
+    $('recorrido').style.display = 'none'; $('btnRecorrido').classList.remove('on');
+    $('elem').style.display = 'none'; $('btnElem').classList.remove('on');
+    $('gira').style.display = 'flex';
+    mostrarPaso();
+}
+function terminarTour() { tour = null; $('gira').style.display = 'none'; }
+function pasoTour(d) {
+    if (!tour) return;
+    const j = tour.i + d;
+    if (j >= vistas.length) { terminarTour(); return; }
+    if (j < 0) return;
+    tour.i = j;
+    mostrarPaso();
+}
+$('btnPlay').addEventListener('click', () => iniciarTour(Math.max(0, vistaSel)));
+$('giraPrev').addEventListener('click', () => pasoTour(-1));
+$('giraNext').addEventListener('click', () => pasoTour(1));
+$('giraSalir').addEventListener('click', terminarTour);
+$('giraVel').addEventListener('change', () => { velTour = parseFloat($('giraVel').value); });
+window.addEventListener('keydown', (e) => {
+    if (!tour || escribiendo(e)) return;
+    if (e.key === 'ArrowRight') pasoTour(1);
+    else if (e.key === 'ArrowLeft') pasoTour(-1);
+});
+$('btnRecorrido').addEventListener('click', () => {
+    const abrir = $('recorrido').style.display !== 'block';
+    $('recorrido').style.display = abrir ? 'block' : 'none';
+    $('btnRecorrido').classList.toggle('on', abrir);
+    if (abrir) { $('elem').style.display = 'none'; $('btnElem').classList.remove('on'); $('ajustes').style.display = 'none'; $('btnAjustes').classList.remove('on'); }
+    if (!EDITAR) $('btnVistaAdd').style.display = 'none';
+    refrescarVistas();
+});
+refrescarVistas();
+
+/* ---------- Minimapa: planta vista desde arriba con tu posición, los elementos y las vistas del recorrido ---------- */
+const MINI = 176;
+let miniVisible = innerWidth >= 760;   // en pantallas angostas arranca oculto; el botón "Minimapa" lo muestra
+const plantas = {};                    // fuente -> { canvas, minX, minZ, ancho, alto } en metros del modelo
+// Pared u objeto = sólido entre 40 cm y 2 m sobre el suelo de entrada; suelo = sólido por debajo de 40 cm. Arriba = -Z (vista desde +Y sin espejo).
+function construirPlanta() {
+    const f = modoAplicado;
+    if (!f || !hayRejilla) return null;
+    if (plantas[f]) return plantas[f];
+    const iMin = Math.floor(topes.min[0] / VOXEL), kMin = Math.floor(topes.min[2] / VOXEL);
+    const an = Math.ceil((topes.max[0] - topes.min[0]) / VOXEL) + 1, al = Math.ceil((topes.max[2] - topes.min[2]) / VOXEL) + 1;
+    if (an * al > 4e6) return null;
+    const cv = document.createElement('canvas');
+    cv.width = an; cv.height = al;
+    const g = cv.getContext('2d');
+    const img = g.createImageData(an, al);
+    const pintar = (x, z, r, gr, b) => { const o = (z * an + x) * 4; img.data[o] = r; img.data[o + 1] = gr; img.data[o + 2] = b; img.data[o + 3] = 255; };
+    const y0 = ini.piso;
+    const pared = new Uint8Array(an * al);
+    for (const [k, n] of solido) {
+        if (n < umbralSolido) continue;
+        const iz = k % 8192 - 4096, iy = Math.floor(k / 8192) % 8192 - 4096, ix = Math.floor(k / 67108864) - 4096;
+        const x = ix - iMin, z = iz - kMin;
+        if (x < 0 || z < 0 || x >= an || z >= al) continue;
+        const y = iy * VOXEL;
+        if (y >= y0 + 0.4 && y < y0 + 2.0) { pared[z * an + x] = 1; pintar(x, z, 230, 237, 243); }
+        else if (y < y0 + 0.4 && !pared[z * an + x]) pintar(x, z, 42, 74, 107);
+    }
+    g.putImageData(img, 0, 0);
+    return (plantas[f] = { canvas: cv, minX: iMin * VOXEL, minZ: kMin * VOXEL, ancho: an * VOXEL, alto: al * VOXEL });
+}
+function dibujarMini() {
+    const c = $('mini');
+    const pl = miniVisible && !app.xr.active ? construirPlanta() : null;
+    if (!pl) { c.style.display = 'none'; return; }
+    c.style.display = 'block';
+    c.style.top = ($('barra').getBoundingClientRect().bottom + 8) + 'px';
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(MINI * dpr)) { c.width = c.height = Math.round(MINI * dpr); }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, MINI, MINI);
+    const pad = 8, s = Math.min((MINI - 2 * pad) / pl.ancho, (MINI - 2 * pad) / pl.alto);
+    const ox = (MINI - pl.ancho * s) / 2, oz = (MINI - pl.alto * s) / 2;
+    const aPx = (x, z) => [ox + (x - pl.minX) * s, oz + (z - pl.minZ) * s];
+    g.imageSmoothingEnabled = false;
+    g.drawImage(pl.canvas, ox, oz, pl.ancho * s, pl.alto * s);
+    for (const it of elementos) {
+        if (!visible(it)) continue;
+        const [x, y] = aPx(it.pos[0], it.pos[2]);
+        g.beginPath(); g.arc(x, y, it.id === abierto ? 5 : 4, 0, Math.PI * 2);
+        g.fillStyle = it.color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#0d1117'; g.stroke();
+    }
+    vistas.forEach((v, i) => {
+        if (v.dentro !== DENTRO) return;
+        const [x, y] = aPx(v.pos[0], v.pos[2]);
+        g.fillStyle = tour && tour.i === i ? '#ffffff' : '#8b949e'; g.fillRect(x - 3, y - 3, 6, 6);
+    });
+    const p = cam.getPosition(), f = cam.forward;
+    const [px, py] = aPx(p.x / ESCALA, p.z / ESCALA);
+    const ang = Math.atan2(f.z, f.x), medio = 0.52;   // abanico de ±30°
+    g.beginPath(); g.moveTo(px, py); g.arc(px, py, 26, ang - medio, ang + medio); g.closePath();
+    g.fillStyle = 'rgba(88,166,255,.28)'; g.fill();
+    g.beginPath(); g.arc(px, py, 4.5, 0, Math.PI * 2);
+    g.fillStyle = '#58a6ff'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#ffffff'; g.stroke();
+}
+// Tocar el minimapa lleva la cámara ahí (por un camino libre de paredes)
+$('mini').addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    const pl = construirPlanta();
+    if (!pl) return;
+    const r = $('mini').getBoundingClientRect();
+    const pad = 8, s = Math.min((MINI - 2 * pad) / pl.ancho, (MINI - 2 * pad) / pl.alto);
+    const ox = (MINI - pl.ancho * s) / 2, oz = (MINI - pl.alto * s) / 2;
+    const x = pl.minX + (e.clientX - r.left - ox) / s, z = pl.minZ + (e.clientY - r.top - oz) / s;
+    if (DENTRO) {
+        const y = posDentro.y / ESCALA;
+        if (hayColision && chocaCuerpo(x, y, z)) { estado('Ahí hay una pared u objeto. Toca un punto libre del minimapa.'); return; }
+        anim = null;
+        irAVista({ dentro: true, pos: [x, y, z], yaw: orbita.yaw, pitch: orbita.pitch }, 0.45);   // desde el minimapa va más rápido que el recorrido
+    } else {
+        orbita.destino.set(x * ESCALA, orbita.destino.y, z * ESCALA);
+    }
+});
+$('btnMini').classList.toggle('on', miniVisible);
+$('btnMini').addEventListener('click', () => { miniVisible = !miniVisible; $('btnMini').classList.toggle('on', miniVisible); });
+
+// Dibuja puntos, líneas, etiquetas y la lista de medidas encima del 3D
+let paraCaptura = false;
+function dibujarMedidas() {
+    if (capa.width !== canvas.width || capa.height !== canvas.height) { capa.width = canvas.width; capa.height = canvas.height; }
+    const k = canvas.width / Math.max(1, canvas.clientWidth);
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    if (app.xr.active) return;
+    const camPos = cam.getPosition();
+    const adelante = cam.forward;
+    ctx.font = '600 14px system-ui, Segoe UI, Roboto, sans-serif';
+    ctx.textBaseline = 'middle';
+    // Sistema de ejes: cómo se ven X, Y y Z desde la cámara actual
+    {
+        const cx = canvas.clientWidth - 58, cy = canvas.clientHeight - 112, L = 36, der = cam.right, arr = cam.up;
+        ctx.fillStyle = 'rgba(13,17,23,.6)'; ctx.beginPath(); ctx.arc(cx, cy, L + 14, 0, Math.PI * 2); ctx.fill();
+        ctx.textAlign = 'center'; ctx.lineCap = 'round';
+        EJES.forEach(([x, y, z, nombre, color], i) => {
+            const sx = (x * der.x + y * der.y + z * der.z) * L, sy = -(x * arr.x + y * arr.y + z * arr.z) * L;
+            ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + sx, cy + sy);
+            ctx.lineWidth = ejeFijo === i ? 5 : 3; ctx.strokeStyle = color; ctx.stroke();
+            ctx.fillStyle = color; ctx.fillText(nombre, cx + sx * 1.3, cy + sy * 1.3);
+        });
+    }
+    dibujarElementos();
+    if (!medidas.length && !pendiente) return;
+    // Proyecta un punto a la pantalla; null si está detrás de la cámara
+    const proyectar = (p) => {
+        const w = aMundo(p);
+        if (w.clone().sub(camPos).dot(adelante) < 0.05) return null;
+        const s = cam.camera.worldToScreen(w);
+        return { x: s.x, y: s.y };
+    };
+    // Recta infinita (muy larga) por p con dirección d: se recorta contra el plano de la cámara y se proyecta
+    const rectaGuia = (p, d, color) => {
+        const L = 40;
+        let a = aMundo([p[0] - d[0] * L, p[1] - d[1] * L, p[2] - d[2] * L]), b = aMundo([p[0] + d[0] * L, p[1] + d[1] * L, p[2] + d[2] * L]);
+        const da = a.clone().sub(camPos).dot(adelante), db = b.clone().sub(camPos).dot(adelante), cerca = 0.1;
+        if (da < cerca && db < cerca) return;
+        const a0 = a.clone(), b0 = b.clone(), t = (cerca - da) / (db - da);
+        if (da < cerca) a = new pc.Vec3().lerp(a0, b0, t);
+        if (db < cerca) b = new pc.Vec3().lerp(a0, b0, t);
+        const qa = cam.camera.worldToScreen(a), qb = cam.camera.worldToScreen(b);
+        ctx.setLineDash([10, 8]); ctx.lineWidth = 2; ctx.strokeStyle = color;
+        ctx.beginPath(); ctx.moveTo(qa.x, qa.y); ctx.lineTo(qb.x, qb.y); ctx.stroke(); ctx.setLineDash([]);
+    };
+    const punto = (q, color) => {
+        ctx.beginPath(); ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#0d1117'; ctx.stroke();
+    };
+    medidas.forEach((m, i) => {
+        if (!m.vis) return;
+        const qa = proyectar(m.a), qb = proyectar(m.b);
+        const color = i === resaltada ? '#ffffff' : '#f2cc60';
+        const dist = Math.hypot(m.a[0] - m.b[0], m.a[1] - m.b[1], m.a[2] - m.b[2]);
+        if (qa && qb) {
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(qa.x, qa.y); ctx.lineTo(qb.x, qb.y);
+            ctx.lineWidth = 5; ctx.strokeStyle = '#0d1117'; ctx.stroke();
+            ctx.lineWidth = i === resaltada ? 4 : 2.5; ctx.strokeStyle = color; ctx.stroke();
+            punto(qa, color); punto(qb, color);
+            const txt = (i + 1) + ' · ' + fmt(dist);
+            const w = ctx.measureText(txt).width + 14, mx = (qa.x + qb.x) / 2, my = (qa.y + qb.y) / 2;
+            ctx.fillStyle = 'rgba(13,17,23,.88)'; ctx.fillRect(mx - w / 2, my - 12, w, 24);
+            ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.fillText(txt, mx, my);
+        }
+    });
+    if (pendiente) {
+        const q = proyectar(pendiente);
+        if (ejeFijo >= 0) rectaGuia(pendiente, EJES[ejeFijo], EJES[ejeFijo][4]);
+        if (previo) {
+            const qp = proyectar(previo);
+            if (q && qp) {
+                const dist = Math.hypot(previo[0] - pendiente[0], previo[1] - pendiente[1], previo[2] - pendiente[2]);
+                ctx.setLineDash([6, 6]); ctx.lineWidth = 2.5; ctx.strokeStyle = '#58a6ff';
+                ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(qp.x, qp.y); ctx.stroke(); ctx.setLineDash([]);
+                punto(qp, '#58a6ff');
+                const txt = fmt(dist), w = ctx.measureText(txt).width + 14, mx = (q.x + qp.x) / 2, my = (q.y + qp.y) / 2;
+                ctx.fillStyle = 'rgba(13,17,23,.88)'; ctx.fillRect(mx - w / 2, my - 12, w, 24);
+                ctx.fillStyle = '#58a6ff'; ctx.textAlign = 'center'; ctx.fillText(txt, mx, my);
+            }
+        }
+        if (q) punto(q, '#58a6ff');
+    }
+    // Lista de medidas: en pantalla la muestra el panel; aquí solo se dibuja para la captura (únicas las marcadas)
+    const visibles = medidas.map((m, i) => ({ m, i })).filter((e) => e.m.vis);
+    if (paraCaptura && visibles.length) {
+        ctx.textAlign = 'left';
+        const alto = 24 + visibles.length * 22;
+        ctx.fillStyle = 'rgba(13,17,23,.82)'; ctx.fillRect(12, canvas.clientHeight - 70 - alto, 190, alto);
+        ctx.fillStyle = '#fff'; ctx.fillText('Medidas', 22, canvas.clientHeight - 70 - alto + 16);
+        ctx.fillStyle = '#f2cc60';
+        visibles.forEach(({ m, i }, n) => {
+            ctx.fillText((i + 1) + ' · ' + fmt(largo(m)), 22, canvas.clientHeight - 70 - alto + 16 + (n + 1) * 22);
+        });
+    }
+}
+
+// Captura: PNG con la vista y las medidas dibujadas encima
+let pedirCaptura = false;
+$('btnCaptura').addEventListener('click', () => {
+    if (app.xr.active) { estado('La captura no está disponible dentro de VR ni de AR.'); return; }
+    pedirCaptura = true;
+});
+app.on('postrender', () => {
+    if (!pedirCaptura) return;
+    pedirCaptura = false;
+    const o = document.createElement('canvas');
+    o.width = canvas.width; o.height = canvas.height;
+    const c = o.getContext('2d');
+    c.drawImage(canvas, 0, 0);
+    paraCaptura = true; dibujarMedidas(); paraCaptura = false;   // la lista de medidas solo sale en la imagen
+    c.drawImage(capa, 0, 0, o.width, o.height);
+    dibujarMedidas();
+    o.toBlob((blob) => {
+        if (!blob) { estado('No se pudo generar la captura.'); return; }
+        const f = new Date(), dd = (n) => String(n).padStart(2, '0');
+        const nombre = 'captura-' + f.getFullYear() + dd(f.getMonth() + 1) + dd(f.getDate()) + '-' + dd(f.getHours()) + dd(f.getMinutes()) + dd(f.getSeconds()) + '.png';
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = nombre; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        estado('Captura guardada: ' + nombre);
+    }, 'image/png');
+});
+
+/* ---------- Pelota con física sencilla (rebota en la rejilla de colisión) ---------- */
+const PELOTA_R = 0.15;                       // radio en metros del modelo
+const pelota = { activa: false, p: new pc.Vec3(), v: new pc.Vec3(), q: new pc.Quat(), ent: null };
+const DIRS_PELOTA = [];
+for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) if (x || y || z) DIRS_PELOTA.push(new pc.Vec3(x, y, z).normalize());
+
+function crearPelota() {
+    // Textura de pelota de playa: gajos de colores (sin luz, para que no dependa de la iluminación de la escena)
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+    const c = cv.getContext('2d');
+    const gajos = ['#f85149', '#ffffff', '#f2cc60', '#ffffff', '#58a6ff', '#ffffff', '#3fb950', '#ffffff'];
+    gajos.forEach((col, i) => { c.fillStyle = col; c.fillRect(i * 32, 0, 32, 128); });
+    c.fillStyle = '#0d1117'; c.fillRect(0, 0, 256, 10); c.fillRect(0, 118, 256, 10);
+    const tex = new pc.Texture(device, { width: 256, height: 128, format: pc.PIXELFORMAT_RGBA8, mipmaps: true, addressU: pc.ADDRESS_REPEAT, addressV: pc.ADDRESS_CLAMP_TO_EDGE });
+    tex.setSource(cv);
+    const mat = new pc.StandardMaterial();
+    mat.diffuse = new pc.Color(0, 0, 0);
+    mat.emissive = new pc.Color(1, 1, 1);
+    mat.emissiveMap = tex;
+    mat.useLighting = false;
+    mat.update();
+    const e = new pc.Entity('pelota');
+    e.addComponent('render', { type: 'sphere', material: mat, castShadows: false });
+    e.setLocalScale(PELOTA_R * 2, PELOTA_R * 2, PELOTA_R * 2);
+    mundo.addChild(e);
+    pelota.ent = e;
+}
+function lanzarPelota() {
+    if (!cargado) return;
+    if (!pelota.ent) crearPelota();
+    const f = cam.forward;
+    const o = cam.getPosition().clone().mulScalar(1 / ESCALA);
+    pelota.p.set(o.x + f.x * 0.7, o.y + f.y * 0.7, o.z + f.z * 0.7);
+    pelota.v.set(f.x * 6, f.y * 6 + 1.5, f.z * 6);
+    pelota.activa = true;
+    pelota.ent.enabled = true;
+    $('btnQuitarPelota').style.display = 'inline-block';
+    estado('Pelota lanzada. Camina hacia ella para empujarla, toca sobre ella para patearla, F para lanzar otra vez.');
+}
+function quitarPelota() {
+    pelota.activa = false;
+    if (pelota.ent) pelota.ent.enabled = false;
+    $('btnQuitarPelota').style.display = 'none';
+}
+$('btnPelota').addEventListener('click', lanzarPelota);
+$('btnModo').addEventListener('click', () => { modo = modoEfectivo() === 'splat' ? 'malla' : 'splat'; aplicarModo(); });
+$('btnQuitarPelota').addEventListener('click', quitarPelota);
+window.addEventListener('keydown', (e) => { if (!escribiendo(e) && e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) lanzarPelota(); });
+
+// Normal de contacto: hacia afuera de los puntos de la superficie de la pelota que tocan algo sólido (null si no toca nada)
+function normalContacto(p) {
+    const n = new pc.Vec3();
+    let c = 0;
+    for (const d of DIRS_PELOTA) {
+        if (ocupado(p.x + d.x * PELOTA_R, p.y + d.y * PELOTA_R, p.z + d.z * PELOTA_R)) { n.sub(d); c++; }
+    }
+    if (!c) return null;
+    if (n.length() < 1e-6) return new pc.Vec3(0, 1, 0);
+    return n.normalize();
+}
+function pasoPelota(h) {
+    const P = pelota;
+    P.v.y -= 9.8 * h;
+    P.p.add(P.v.clone().mulScalar(h));
+    for (let it = 0; it < 4; it++) {
+        const n = normalContacto(P.p);
+        if (!n) break;
+        const vn = P.v.dot(n);
+        if (vn < 0) {
+            P.v.sub(n.clone().mulScalar(1.55 * vn));   // rebote con pérdida de energía
+            P.v.mulScalar(1 - 2.5 * h);                // rozamiento
+            if (n.y > 0.6 && P.v.length() < 0.3) P.v.set(0, 0, 0);   // reposo sobre el piso
+        }
+        P.p.add(n.clone().mulScalar(VOXEL * 0.5));      // sale de lo sólido
+    }
+}
+let antesPos = null;
+function actualizarPelota(dt) {
+    const P = pelota;
+    if (!P.activa || !hayRejilla) return;
+    dt = Math.min(dt, 0.05);
+    const pasos = Math.max(1, Math.ceil(dt / 0.006));
+    const h = dt / pasos;
+    for (let i = 0; i < pasos; i++) pasoPelota(h);
+    // El cuerpo del visitante empuja la pelota (solo en la vista interior)
+    if (DENTRO) {
+        const m = posDentro.clone().mulScalar(1 / ESCALA);
+        const vcuerpo = antesPos ? new pc.Vec3((m.x - antesPos.x) / dt, 0, (m.z - antesPos.z) / dt) : new pc.Vec3();
+        antesPos = m.clone();
+        const dx = P.p.x - m.x, dz = P.p.z - m.z, dist = Math.hypot(dx, dz), minD = PELOTA_R + RADIO_CUERPO;
+        if (dist < minD && P.p.y > ini.piso - 0.1 && P.p.y < m.y) {
+            const nx = dist > 1e-4 ? dx / dist : 1, nz = dist > 1e-4 ? dz / dist : 0;
+            P.p.x = m.x + nx * minD; P.p.z = m.z + nz * minD;
+            const vrel = (P.v.x - vcuerpo.x) * nx + (P.v.z - vcuerpo.z) * nz;
+            if (vrel < 0) { P.v.x -= 1.6 * vrel * nx; P.v.z -= 1.6 * vrel * nz; }
+            P.v.x += nx * 0.4; P.v.z += nz * 0.4;
+        }
+    }
+    // Se cayó fuera del modelo: vuelve a aparecer delante de la cámara
+    if (P.p.y < topes.min[1] - 4) lanzarPelota();
+    // Posición y giro visual (rueda según lo que avanza)
+    P.ent.setLocalPosition(P.p.x, P.p.y, P.p.z);
+    const vh = Math.hypot(P.v.x, P.v.z);
+    if (vh > 0.02) {
+        const giro = new pc.Quat().setFromAxisAngle(new pc.Vec3(P.v.z, 0, -P.v.x).normalize(), (vh * dt / PELOTA_R) * pc.math.RAD_TO_DEG);
+        P.q.mul2(giro, P.q);
+        P.ent.setLocalRotation(P.q);
+    }
+}
+// Un toque sobre la pelota la patea en la dirección en que mira la cámara
+function golpearPelota(px, py) {
+    const P = pelota;
+    if (!P.activa) return;
+    const r = canvas.getBoundingClientRect();
+    const o = cam.camera.screenToWorld(px - r.left, py - r.top, cam.camera.nearClip).mulScalar(1 / ESCALA);
+    const d = cam.camera.screenToWorld(px - r.left, py - r.top, cam.camera.farClip).mulScalar(1 / ESCALA).sub(o).normalize();
+    const oc = o.clone().sub(P.p);
+    const b = oc.dot(d), cc = oc.dot(oc) - (PELOTA_R * 1.4) * (PELOTA_R * 1.4);
+    if (b * b - cc < 0 || -b < 0) return;   // el rayo no toca la pelota
+    P.v.add(new pc.Vec3(d.x * 7, d.y * 7 + 2, d.z * 7));
+}
+
+/* ---------- Panel de ajustes ---------- */
+const CONTROLES = [
+    { k: 'velocidad', t: 'Velocidad al caminar', min: 0.3, max: 12, paso: 0.1, f: (v) => v.toFixed(1) + ' m/s' },
+    { k: 'suavidad', t: 'Suavidad al arrancar y frenar', min: 0, max: 1, paso: 0.05, f: (v) => (v === 0 ? 'sin suavizado' : Math.round(v * 100) + ' %') },
+    { k: 'sensibilidad', t: 'Sensibilidad de giro', min: 0.05, max: 1, paso: 0.05, f: (v) => v.toFixed(2) + ' °/px' },
+    { k: 'rueda', t: 'Rueda y pellizco (avance o zoom)', min: 0.2, max: 4, paso: 0.1, f: (v) => '×' + v.toFixed(1) },
+    { k: 'fov', t: 'Campo de visión (FOV)', min: 30, max: 110, paso: 1, f: (v) => Math.round(v) + '°' }
+];
+function guardarAjustes() { try { localStorage.setItem('visorXR_ajustes', JSON.stringify(AJ)); } catch (e) { /* sin almacenamiento */ } }
+function aplicarAjustes() { cam.camera.fov = AJ.fov; }
+function construirAjustes() {
+    const caja = $('ajustes');
+    caja.innerHTML = '';
+    const t = document.createElement('div'); t.className = 'titulo'; t.textContent = 'Ajustes de navegación'; caja.appendChild(t);
+    const fila = (titulo, valorTxt, input) => {
+        const d = document.createElement('div'); d.className = 'fila';
+        const cab = document.createElement('div'); cab.className = 'cab';
+        const a = document.createElement('span'); a.textContent = titulo;
+        const b = document.createElement('span'); b.textContent = valorTxt;
+        cab.append(a, b); d.append(cab, input); caja.appendChild(d);
+        return b;
+    };
+    const rango = (min, max, paso, valor) => { const i = document.createElement('input'); i.type = 'range'; i.min = min; i.max = max; i.step = paso; i.value = valor; return i; };
+    for (const c of CONTROLES) {
+        const i = rango(c.min, c.max, c.paso, AJ[c.k]);
+        const val = fila(c.t, c.f(AJ[c.k]), i);
+        i.addEventListener('input', () => { AJ[c.k] = parseFloat(i.value); val.textContent = c.f(AJ[c.k]); aplicarAjustes(); guardarAjustes(); });
+    }
+    // Altura de los ojos: solo para la vista interior, no se recuerda (la fija la dirección o 1.6 m)
+    if (DENTRO) {
+        const i = rango(0.5, 2.5, 0.05, OJOS);
+        const val = fila('Altura de los ojos', OJOS.toFixed(2) + ' m', i);
+        i.addEventListener('input', () => {
+            const nuevo = parseFloat(i.value);
+            posDentro.y += (nuevo - OJOS) * ESCALA;
+            OJOS = nuevo;
+            val.textContent = OJOS.toFixed(2) + ' m';
+        });
+    }
+    for (const [clave, texto] of [['invV', 'Invertir giro vertical'], ['invH', 'Invertir giro horizontal']]) {
+        const l = document.createElement('label'); l.className = 'casilla';
+        const c = document.createElement('input'); c.type = 'checkbox'; c.checked = AJ[clave];
+        c.addEventListener('change', () => { AJ[clave] = c.checked; guardarAjustes(); });
+        l.append(c, document.createTextNode(texto)); caja.appendChild(l);
+    }
+    const r = document.createElement('button'); r.className = 'sec'; r.textContent = 'Restablecer';
+    r.addEventListener('click', () => { Object.assign(AJ, AJ_BASE); guardarAjustes(); aplicarAjustes(); construirAjustes(); });
+    caja.appendChild(r);
+}
+$('btnAjustes').addEventListener('click', () => {
+    const caja = $('ajustes');
+    const abrir = caja.style.display !== 'block';
+    caja.style.display = abrir ? 'block' : 'none';
+    $('btnAjustes').classList.toggle('on', abrir);
+    if (abrir) construirAjustes();
+});
+
+/* ---------- Bucle ---------- */
+app.on('update', (dt) => {
+    if (app.xr.active) {
+        if (app.xr.type === pc.XRTYPE_VR) moverVR(dt);
+    } else if (cargado) {
+        animarCamara(dt);
+        moverTeclado(dt);
+        actualizarPelota(dt);
+        actualizarOrbita();
+        dibujarMedidas();
+        dibujarMini();
+    }
+});
+</script>
+</body>
+</html>
